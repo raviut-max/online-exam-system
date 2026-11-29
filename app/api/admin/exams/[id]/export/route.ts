@@ -34,7 +34,7 @@ export async function GET(
 
     if (questionsError) throw questionsError
 
-    // 3. สร้าง JSON structure (รองรับ A-F)
+    // 3. สร้าง JSON structure (กรองเฉพาะตัวเลือกที่มีค่า)
     const exportData = {
       metadata: {
         course_code: exam.courses?.course_code || '',
@@ -49,23 +49,27 @@ export async function GET(
         shuffle_options: exam.shuffle_options,
         max_attempts: exam.max_attempts,
       },
-      questions: (questions || []).map((q: any) => ({
-        order: q.order_number,
-        type: q.question_type || 'multiple_choice',
-        topic: q.topic,
-        question: q.question_text,
-        options: {
-          A: q.option_a || null,
-          B: q.option_b || null,
-          C: q.option_c || null,
-          D: q.option_d || null,
-          E: q.option_e || null,  // ⭐ เพิ่ม option_e
-          F: q.option_f || null,  // ⭐ เพิ่ม option_f
-        },
-        correct_answer: q.correct_answer,
-        points: q.points,
-        explanation: q.explanation,
-      })),
+      questions: (questions || []).map((q: any) => {
+        // ⭐ สร้าง options object แบบ dynamic - ใส่เฉพาะที่มีค่า
+        const options: Record<string, string> = {}
+        if (q.option_a) options.A = q.option_a
+        if (q.option_b) options.B = q.option_b
+        if (q.option_c) options.C = q.option_c
+        if (q.option_d) options.D = q.option_d
+        if (q.option_e) options.E = q.option_e
+        if (q.option_f) options.F = q.option_f
+
+        return {
+          order: q.order_number,
+          type: q.question_type || 'multiple_choice',
+          topic: q.topic,
+          question: q.question_text,
+          options: options,  // ⭐ ใช้ options ที่กรองแล้ว
+          correct_answer: q.correct_answer,
+          points: q.points,
+          explanation: q.explanation,
+        }
+      }),
     }
 
     return NextResponse.json(exportData)
