@@ -1,13 +1,30 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { Resend } from 'resend'
+import nodemailer from 'nodemailer'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
-const resend = new Resend(process.env.RESEND_API_KEY)
+// ⭐ สร้าง transporter สำหรับ Gmail SMTP
+function createTransporter() {
+  const gmailUser = process.env.GMAIL_USER
+  const gmailAppPassword = process.env.GMAIL_APP_PASSWORD
+
+  if (!gmailUser || !gmailAppPassword) {
+    console.warn('⚠️ [Forgot Password] GMAIL_USER หรือ GMAIL_APP_PASSWORD ไม่ถูกตั้งค่า')
+    return null
+  }
+
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: gmailUser,
+      pass: gmailAppPassword,
+    },
+  })
+}
 
 function generateOTP() {
   return Math.floor(100000 + Math.random() * 900000).toString()
@@ -15,87 +32,94 @@ function generateOTP() {
 
 export async function POST(request: Request) {
   try {
-    const { student_code, email } = await request.json()
+    const { email } = await request.json()
 
-    console.log('🔍 [Forgot Password] รับข้อมูล:', { student_code, email })
-
-    if (!student_code || !email) {
-      return NextResponse.json({ error: 'กรุณากรอกข้อมูลให้ครบ' }, { status: 400 })
+    if (!email) {
+      return NextResponse.json({ error: 'ต้องระบุอีเมล' }, { status: 400 })
     }
 
-    // ตรวจสอบว่ารหัสนักศึกษามีอยู่และมีอีเมลนี้จริง
-    const { data: student, error } = await supabase
+    // 1. ตรวจสอบ transporter
+    const transporter = createTransporter()
+    if (!transporter) {
+      return NextResponse.json({ 
+        error: 'ระบบอีเมลยังไม่พร้อมใช้งาน (กรุณาตั้งค่า GMAIL_USER และ GMAIL_APP_PASSWORD)' 
+      }, { status: 500 })
+    }
+
+    // 2. ค้นหาผู้ใช้จากอีเมล
+    const { data: user, error: userError } = await supabase
       .from('students')
       .select('id, student_code, full_name, email')
-      .eq('student_code', student_code)
       .eq('email', email)
-      .single()
+      .maybeSingle()
 
-    if (error || !student) {
+    if (userError || !user) {
+      // ไม่พบผู้ใช้ - ไม่เปิดเผยว่ามีอีเมลนี้อยู่หรือไม่ (เพื่อความปลอดภัย)
       return NextResponse.json({ 
-        error: 'รหัสนักศึกษาหรืออีเมลไม่ถูกต้อง' 
-      }, { status: 404 })
+        success: true, 
+        message: 'หากอีเมลนี้มีอยู่ในระบบ จะได้รับรหัส OTP ทางอีเมล' 
+      })
     }
 
-    // สร้าง OTP และบันทึก
+    // 3. สร้าง OTP
     const otp = generateOTP()
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000) // 10 นาที
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000) // หมดอายุใน 10 นาที
 
-    await supabase
+    // 4. บันทึก OTP ลงฐานข้อมูล
+    const { error: updateError } = await supabase
       .from('students')
-      .update({ 
+      .update({
         otp_code: otp,
-        otp_expires_at: expiresAt.toISOString()
+        otp_expires_at: expiresAt.toISOString(),
       })
-      .eq('student_code', student_code)
+      .eq('id', user.id)
 
-    // ส่ง OTP ทางอีเมลผ่าน Resend
-    const { data, error: resendError } = await resend.emails.send({
-      from: 'ระบบสอบออนไลน์ <onboarding@resend.dev>',
-      to: [email],
-      subject: 'รหัส OTP สำหรับตั้งรหัสผ่านใหม่ - ระบบสอบออนไลน์',
+    if (updateError) {
+      console.error('❌ [Forgot Password] Update OTP Error:', updateError)
+      return NextResponse.json({ error: 'ไม่สามารถบันทึก OTP ได้' }, { status: 500 })
+    }
+
+    // 5. ส่งอีเมล OTP ผ่าน Gmail
+    const mailOptions = {
+      from: `"ระบบสอบออนไลน์" <${process.env.GMAIL_USER}>`,
+      to: email,
+      subject: '🔐 รหัส OTP สำหรับรีเซ็ตรหัสผ่าน',
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #2563eb;">🔑 ลืมรหัสผ่าน - รหัส OTP ของคุณ</h2>
-          <p style="font-size: 16px; color: #374151;">
-            สวัสดี <strong>${student.full_name}</strong>
-          </p>
-          <p style="font-size: 16px; color: #374151;">
-            รหัสนักศึกษา: <strong>${student_code}</strong>
-          </p>
-          <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px; margin: 20px 0; text-align: center;">
-            <p style="font-size: 32px; font-weight: bold; color: #2563eb; letter-spacing: 4px; margin: 0;">
-              ${otp}
+        <div style="font-family: 'TH Sarabun New', Tahoma, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px;">
+          <div style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: white; padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
+            <h1 style="margin: 0; font-size: 24px;">🔐 รีเซ็ตรหัสผ่าน</h1>
+          </div>
+          <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 10px 10px; border: 1px solid #e5e7eb;">
+            <p style="font-size: 16px; color: #374151;">สวัสดีคุณ <strong>${user.full_name}</strong>,</p>
+            <p style="font-size: 16px; color: #374151;">คุณได้ขอรีเซ็ตรหัสผ่านสำหรับระบบสอบออนไลน์</p>
+            <p style="font-size: 16px; color: #374151;">รหัส OTP ของคุณคือ:</p>
+            <div style="background: white; border: 2px dashed #4f46e5; border-radius: 10px; padding: 20px; text-align: center; margin: 20px 0;">
+              <span style="font-size: 36px; font-weight: bold; color: #4f46e5; letter-spacing: 8px;">${otp}</span>
+            </div>
+            <p style="font-size: 14px; color: #6b7280;">⏰ รหัส OTP จะหมดอายุใน <strong>10 นาที</strong></p>
+            <p style="font-size: 14px; color: #6b7280;">🔒 หากไม่ได้เป็นผู้ขอรีเซ็ตรหัสผ่าน กรุณาเพิกเฉยต่ออีเมลนี้</p>
+            <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;">
+            <p style="font-size: 12px; color: #9ca3af; text-align: center;">
+              © ระบบสอบออนไลน์ | มหาวิทยาลัยราชภัฏสุราษฎร์ธานี
             </p>
           </div>
-          <p style="font-size: 14px; color: #6b7280;">
-            รหัสนี้จะหมดอายุใน <strong>10 นาที</strong>
-          </p>
-          <p style="font-size: 14px; color: #6b7280;">
-            หากคุณไม่ได้ทำการร้องขอรหัสนี้ กรุณาเพิกเฉยต่ออีเมลนี้
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
-          <p style="font-size: 12px; color: #9ca3af;">
-            © 2026 ระบบสอบออนไลน์
-          </p>
         </div>
       `,
-    })
-
-    if (resendError) {
-      console.error('❌ [Forgot Password] Resend Error:', resendError)
-      return NextResponse.json({ error: 'ไม่สามารถส่ง OTP ได้' }, { status: 500 })
     }
 
-    console.log('✅ [Forgot Password] ส่ง OTP สำเร็จ:', { email, otp, messageId: data?.id })
+    await transporter.sendMail(mailOptions)
+
+    console.log('✅ [Forgot Password] ส่ง OTP สำเร็จ:', email)
 
     return NextResponse.json({ 
-      success: true,
-      message: 'ส่ง OTP เรียบร้อยแล้ว กรุณาตรวจสอบอีเมล'
+      success: true, 
+      message: 'หากอีเมลนี้มีอยู่ในระบบ จะได้รับรหัส OTP ทางอีเมล' 
     })
 
   } catch (error: any) {
-    console.error('❌ [Forgot Password] Error:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    console.error('💥 [Forgot Password] CRITICAL Error:', error)
+    return NextResponse.json({ 
+      error: error.message || 'เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์' 
+    }, { status: 500 })
   }
 }
