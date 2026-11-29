@@ -34,7 +34,7 @@ export async function GET(
 
     if (questionsError) throw questionsError
 
-    // 3. สร้าง JSON structure
+    // 3. สร้าง JSON structure (รองรับ A-F)
     const exportData = {
       metadata: {
         course_code: exam.courses?.course_code || '',
@@ -55,10 +55,12 @@ export async function GET(
         topic: q.topic,
         question: q.question_text,
         options: {
-          A: q.option_a,
-          B: q.option_b,
-          C: q.option_c,
-          D: q.option_d,
+          A: q.option_a || null,
+          B: q.option_b || null,
+          C: q.option_c || null,
+          D: q.option_d || null,
+          E: q.option_e || null,  // ⭐ เพิ่ม option_e
+          F: q.option_f || null,  // ⭐ เพิ่ม option_f
         },
         correct_answer: q.correct_answer,
         points: q.points,
