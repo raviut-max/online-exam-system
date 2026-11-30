@@ -80,7 +80,7 @@ export async function GET(
         session_title: attempt.exam_sessions?.title,
         started_at: attempt.started_at,
         submitted_at: attempt.submitted_at,
-        time_used: attempt.time_used,
+        time_used: attempt.time_used,  // ⭐ ส่ง time_used กลับไปให้ดู (แต่ไม่แก้ไข)
         score: attempt.score,
         total_score: attempt.total_score,
         percentage: attempt.percentage,
@@ -95,7 +95,7 @@ export async function GET(
   }
 }
 
-// POST: อัพเดทคำตอบและคำนวณคะแนนใหม่
+// POST: อัพเดทคำตอบและคำนวณคะแนนใหม่ (⚠️ ไม่แก้ไข time_used, started_at, submitted_at)
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -168,15 +168,16 @@ export async function POST(
       passed,
     })
 
-    // 4. อัพเดท attempt
+    // 4. ⭐ อัพเดทเฉพาะ answers และคะแนน (ไม่แก้ไข time_used, started_at, submitted_at)
     const { error: updateError } = await supabase
       .from('exam_attempts')
       .update({
-        answers: answers,
-        score: earnedScore,
-        total_score: totalScore,
-        percentage: percentage,
-        passed: passed,
+        answers: answers,          // ✅ อัพเดทคำตอบใหม่
+        score: earnedScore,        // ✅ อัพเดทคะแนนใหม่
+        total_score: totalScore,   // ✅ อัพเดทคะแนนเต็ม (กรณีเปลี่ยนโจทย์)
+        percentage: percentage,    // ✅ อัพเดทเปอร์เซ็นต์ใหม่
+        passed: passed,            // ✅ อัพเดทสถานะผ่าน/ไม่ผ่านใหม่
+        // ❌ ไม่อัพเดท: time_used, started_at, submitted_at, shuffle_map
       })
       .eq('id', attemptId)
 
@@ -186,13 +187,15 @@ export async function POST(
     }
 
     console.log('✅ [Admin Attempt POST] อัพเดทสำเร็จ:', attemptId)
+    console.log('⏰ [Admin Attempt POST] time_used คงเดิม:', attempt.time_used)
 
     return NextResponse.json({
       success: true,
-      message: 'บันทึกคำตอบสำเร็จ',
+      message: 'บันทึกคำตอบสำเร็จ (เวลาที่ใช้ทำข้อสอบไม่เปลี่ยนแปลง)',
       new_score: earnedScore,
       new_percentage: percentage,
       new_passed: passed,
+      time_used_unchanged: attempt.time_used,  // ⭐ ส่งกลับไปยืนยันว่าเวลาไม่เปลี่ยน
     })
 
   } catch (error: any) {
