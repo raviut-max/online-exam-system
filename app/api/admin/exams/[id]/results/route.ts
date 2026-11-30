@@ -7,7 +7,9 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
+// ============================================================
 // GET: Export ผลสอบเป็น Excel
+// ============================================================
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -35,7 +37,6 @@ export async function GET(
       .from('exam_sessions')
       .select('id, title')
       .eq('exam_id', examId)
-
     const sessionIds = sessions?.map((s: any) => s.id) || []
 
     // 3. ดึง Attempts ทั้งหมด
@@ -75,25 +76,21 @@ export async function GET(
     let enrollmentsMap: Record<string, { section: string; year: string }> = {}
 
     if (studentIds.length > 0) {
-      // ดึงข้อมูลนักศึกษา
       const { data: students } = await supabase
         .from('students')
         .select('id, student_code, full_name, year')
         .in('id', studentIds)
-
       if (students) {
         students.forEach((s: any) => {
           studentsMap[s.id] = s
         })
       }
 
-      // ดึง section และ year จาก course_enrollments
       const { data: enrollments } = await supabase
         .from('course_enrollments')
         .select('student_id, section')
         .eq('course_id', exam.course_id)
         .in('student_id', studentIds)
-
       if (enrollments) {
         enrollments.forEach((e: any) => {
           const student = studentsMap[e.student_id]
@@ -109,7 +106,6 @@ export async function GET(
     const filteredAttempts = (attempts || []).filter((a: any) => {
       const enrollment = enrollmentsMap[a.student_id]
       if (!enrollment) return false
-
       if (sectionFilter && sectionFilter !== 'all' && enrollment.section !== sectionFilter) {
         return false
       }
@@ -124,7 +120,6 @@ export async function GET(
       const student = studentsMap[a.student_id] || {}
       const enrollment = enrollmentsMap[a.student_id] || { section: '-', year: '-' }
       const session = sessions?.find((s: any) => s.id === a.session_id)
-
       return {
         'ลำดับ': idx + 1,
         'รหัสนักศึกษา': student.student_code || '-',
@@ -144,27 +139,14 @@ export async function GET(
 
     // 7. สร้าง Excel Workbook
     const workbook = XLSX.utils.book_new()
-    
+
     // Sheet 1: ข้อมูลรายบุคคล
     const worksheet = XLSX.utils.json_to_sheet(excelData)
-    
-    // ตั้งค่าความกว้างคอลัมน์
     worksheet['!cols'] = [
-      { wch: 5 },   // ลำดับ
-      { wch: 15 },  // รหัสนักศึกษา
-      { wch: 30 },  // ชื่อ-นามสกุล
-      { wch: 10 },  // กลุ่ม
-      { wch: 10 },  // ชั้นปี
-      { wch: 20 },  // รอบสอบ
-      { wch: 15 },  // คะแนนที่ได้
-      { wch: 15 },  // คะแนนเต็ม
-      { wch: 15 },  // คะแนน (%)
-      { wch: 15 },  // เวลาที่ใช้
-      { wch: 20 },  // เริ่มสอบ
-      { wch: 20 },  // ส่งข้อสอบ
-      { wch: 10 },  // สถานะ
+      { wch: 5 }, { wch: 15 }, { wch: 30 }, { wch: 10 },
+      { wch: 10 }, { wch: 20 }, { wch: 15 }, { wch: 15 },
+      { wch: 15 }, { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 10 },
     ]
-
     XLSX.utils.book_append_sheet(workbook, worksheet, 'ผลสอบรายบุคคล')
 
     // Sheet 2: สรุปสถิติ
@@ -179,7 +161,6 @@ export async function GET(
     for (const attempt of filteredAttempts) {
       const enrollment = enrollmentsMap[attempt.student_id]
       if (!enrollment) continue
-
       const section = enrollment.section
       if (!sectionStatsMap.has(section)) {
         sectionStatsMap.set(section, {
@@ -190,7 +171,6 @@ export async function GET(
           passedCount: 0,
         })
       }
-
       const stat = sectionStatsMap.get(section)!
       stat.totalStudents++
       stat.scores.push(parseFloat(attempt.score) || 0)
@@ -204,7 +184,6 @@ export async function GET(
       const maxScore = Math.max(...stat.scores)
       const minScore = Math.min(...stat.scores)
       const passRate = (stat.passedCount / stat.totalStudents) * 100
-
       return {
         'กลุ่ม': stat.section,
         'จำนวนผู้เข้าสอบ': stat.totalStudents,
@@ -227,8 +206,6 @@ export async function GET(
 
     // 8. สร้าง Buffer และส่งกลับ
     const excelBuffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
-
-    // ตั้งชื่อไฟล์
     const fileName = `${exam.course_code}_${exam.title.replace(/\s+/g, '_')}_results.xlsx`
 
     return new NextResponse(excelBuffer, {
@@ -237,13 +214,16 @@ export async function GET(
         'Content-Disposition': `attachment; filename="${encodeURIComponent(fileName)}"`,
       },
     })
+
   } catch (error: any) {
     console.error('Export error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
 
+// ============================================================
 // POST: ดึงข้อมูลผลการสอบ (สำหรับแสดงในหน้าเว็บ)
+// ============================================================
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -269,8 +249,8 @@ export async function POST(
       .from('exam_sessions')
       .select('id')
       .eq('exam_id', examId)
-
     const sessionIds = sessions?.map((s: any) => s.id) || []
+
     if (sessionIds.length === 0) {
       return NextResponse.json({
         exam_info: exam,
@@ -299,8 +279,8 @@ export async function POST(
 
     if (attemptsError) {
       console.error('Error fetching attempts:', attemptsError)
-      return NextResponse.json({ 
-        error: 'ไม่สามารถดึงข้อมูลผลการสอบได้: ' + attemptsError.message 
+      return NextResponse.json({
+        error: 'ไม่สามารถดึงข้อมูลผลการสอบได้: ' + attemptsError.message
       }, { status: 500 })
     }
 
@@ -319,7 +299,7 @@ export async function POST(
       }
     }
 
-    // 5. ⭐ ดึง section จาก course_enrollments ของวิชานี้
+    // 5. ดึง section จาก course_enrollments ของวิชานี้
     let enrollmentsMap: Record<string, string> = {}
     if (courseId && studentIds.length > 0) {
       const { data: enrollments } = await supabase
@@ -357,8 +337,98 @@ export async function POST(
       exam_info: exam,
       results: results
     })
+
   } catch (error: any) {
     console.error('API Error:', error)
+    return NextResponse.json({
+      error: error.message || 'เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์'
+    }, { status: 500 })
+  }
+}
+
+// ============================================================
+// ⭐ DELETE: ลบผลสอบของ attempt หนึ่งๆ (เพิ่มใหม่)
+// ============================================================
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: examId } = await params
+
+    // 1. รับ attempt_id จาก body
+    let attempt_id: string
+    try {
+      const body = await request.json()
+      attempt_id = body.attempt_id
+    } catch (parseError) {
+      console.error('❌ [Delete Result] Body parse error:', parseError)
+      return NextResponse.json({
+        error: 'รูปแบบข้อมูลไม่ถูกต้อง (ต้องเป็น JSON ที่มี attempt_id)'
+      }, { status: 400 })
+    }
+
+    console.log('🗑️ [Delete Result] รับ request ลบ:', { examId, attempt_id })
+
+    if (!attempt_id) {
+      return NextResponse.json({ error: 'ต้องระบุ attempt_id' }, { status: 400 })
+    }
+
+    // 2. ⭐ ตรวจสอบว่า attempt นี้มีอยู่จริง และเป็นของ exam นี้
+    const { data: attempt, error: checkError } = await supabase
+      .from('exam_attempts')
+      .select(`
+        id,
+        session_id,
+        exam_sessions!inner (
+          exam_id
+        )
+      `)
+      .eq('id', attempt_id)
+      .single()
+
+    if (checkError || !attempt) {
+      console.error('❌ [Delete Result] ไม่พบ attempt:', checkError)
+      return NextResponse.json({
+        error: 'ไม่พบข้อมูลการสอบนี้ หรือถูกลบไปแล้ว'
+      }, { status: 404 })
+    }
+
+    // ⭐ ตรวจสอบ security: attempt ต้องเป็นของ exam ที่ระบุ
+    if (attempt.exam_sessions?.exam_id !== examId) {
+      console.error('❌ [Delete Result] attempt ไม่ตรงกับ exam:', {
+        attempt_exam: attempt.exam_sessions?.exam_id,
+        request_exam: examId,
+      })
+      return NextResponse.json({
+        error: 'attempt นี้ไม่ได้เป็นของข้อสอบที่ระบุ'
+      }, { status: 403 })
+    }
+
+    // 3. ⭐ ลบ attempt ออกจากฐานข้อมูล
+    const { error: deleteError } = await supabase
+      .from('exam_attempts')
+      .delete()
+      .eq('id', attempt_id)
+
+    if (deleteError) {
+      console.error('❌ [Delete Result] Delete Error:', deleteError)
+      return NextResponse.json({
+        error: 'ลบข้อมูลไม่สำเร็จ: ' + deleteError.message
+      }, { status: 500 })
+    }
+
+    console.log('✅ [Delete Result] ลบสำเร็จ:', attempt_id)
+
+    // 4. ⭐ Return JSON ที่ถูกต้อง
+    return NextResponse.json({
+      success: true,
+      message: 'ลบผลสอบสำเร็จ',
+      deleted_attempt_id: attempt_id,
+    })
+
+  } catch (error: any) {
+    console.error('💥 [Delete Result] CRITICAL Error:', error)
     return NextResponse.json({
       error: error.message || 'เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์'
     }, { status: 500 })
