@@ -7,7 +7,6 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
-// GET: ดึงรายงานคำตอบละเอียดทั้งหมด
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -28,45 +27,36 @@ export async function GET(
       return NextResponse.json({ error: 'ไม่พบข้อสอบ' }, { status: 404 })
     }
 
-    // 2. ดึงโจทย์ทั้งหมดของข้อสอบนี้ (เรียงตาม order_number)
-    const { data: questions, error: questionsError } = await supabase
+    // 2. ดึงโจทย์ทั้งหมด
+    const { data: questions } = await supabase
       .from('questions')
       .select('id, order_number, question_text, correct_answer, topic')
       .eq('exam_id', examId)
       .order('order_number', { ascending: true })
 
-    if (questionsError) throw questionsError
-
-    // 3. ดึง Sessions ของข้อสอบนี้
+    // 3. ดึง Sessions
     const { data: sessions } = await supabase
       .from('exam_sessions')
       .select('id, title')
       .eq('exam_id', examId)
     const sessionIds = sessions?.map((s: any) => s.id) || []
 
-    // 4. ดึง Attempts ทั้งหมดที่ส่งแล้ว
-    const { data: attempts, error: attemptsError } = await supabase
+    // 4. ดึง Attempts
+    const { data: attempts } = await supabase
       .from('exam_attempts')
       .select(`
-        id,
-        student_id,
-        session_id,
-        submitted_at,
-        score,
-        total_score,
-        percentage,
-        passed,
-        answers
+        id, student_id, session_id, submitted_at,
+        score, total_score, percentage, passed, answers
       `)
       .in('session_id', sessionIds)
       .not('submitted_at', 'is', null)
       .order('submitted_at', { ascending: true })
 
-    if (attemptsError) throw attemptsError
-
     // 5. ดึงข้อมูลนักศึกษา
     const studentIds = [...new Set((attempts || []).map((a: any) => a.student_id))]
     let studentsMap: Record<string, any> = {}
+    let enrollmentsMap: Record<string, string> = {}
+
     if (studentIds.length > 0) {
       const { data: students } = await supabase
         .from('students')
@@ -75,103 +65,68 @@ export async function GET(
       if (students) {
         students.forEach((s: any) => { studentsMap[s.id] = s })
       }
-    }
 
-    // 6. ดึง section จาก course_enrollments
-    let enrollmentsMap: Record<string, string> = {}
-    if (exam.course_id && studentIds.length > 0) {
-      const { data: enrollments } = await supabase
-        .from('course_enrollments')
-        .select('student_id, section')
-        .eq('course_id', exam.course_id)
-        .in('student_id', studentIds)
-      if (enrollments) {
-        enrollments.forEach((e: any) => { enrollmentsMap[e.student_id] = e.section })
+      if (exam.course_id) {
+        const { data: enrollments } = await supabase
+          .from('course_enrollments')
+          .select('student_id, section')
+          .eq('course_id', exam.course_id)
+          .in('student_id', studentIds)
+        if (enrollments) {
+          enrollments.forEach((e: any) => { enrollmentsMap[e.student_id] = e.section })
+        }
       }
     }
 
-    // 7. สร้างข้อมูลรายงาน
+    // 6. สร้างข้อมูลรายงาน
     const reportData = (attempts || []).map((attempt: any) => {
       const student = studentsMap[attempt.student_id] || {}
       const answers = attempt.answers || {}
       const session = sessions?.find((s: any) => s.id === attempt.session_id)
 
-      // สร้างข้อมูลคำตอบแต่ละข้อ
-      const questionAnswers: Record<string, any> = {}
-      let correctCount = 0
+      const row: Record<string, any> = {
+        'ลำดับ': 0,
+        'รหัสนักศึกษา': student.student_code || '-',
+        'ชื่อ-นามสกุล': student.full_name || '-',
+        'กลุ่ม': enrollmentsMap[attempt.student_id] || '-',
+        'คะแนน': attempt.score || 0,
+        'คะแนนเต็ม': attempt.total_score || 0,
+        'เปอร์เซ็นต์': attempt.percentage || 0,
+        'สถานะ': attempt.passed ? 'ผ่าน' : 'ไม่ผ่าน',
+      }
 
-      questions.forEach((q: any) => {
+      // เพิ่มคอลัมน์สำหรับแต่ละข้อ
+      ;(questions || []).forEach((q: any, idx: number) => {
         const studentAnswer = answers[q.id] || ''
         const isCorrect = studentAnswer.toUpperCase() === (q.correct_answer || '').toUpperCase()
-        if (isCorrect) correctCount++
-
-        questionAnswers[`Q${q.order_number}`] = studentAnswer || '-'
-        questionAnswers[`Q${q.order_number}_status`] = isCorrect ? '✓' : '✗'
+        row[`Q${idx + 1}`] = studentAnswer || '-'
+        row[`Q${idx + 1}_status`] = isCorrect ? '✓' : '✗'
       })
 
-      return {
-        student_code: student.student_code || 'N/A',
-        full_name: student.full_name || 'N/A',
-        section: enrollmentsMap[attempt.student_id] || 'N/A',
-        session_title: session?.title || 'N/A',
-        submitted_at: attempt.submitted_at,
-        score: attempt.score,
-        total_score: attempt.total_score,
-        percentage: attempt.percentage,
-        passed: attempt.passed ? 'ผ่าน' : 'ไม่ผ่าน',
-        correct_count: correctCount,
-        total_questions: questions.length,
-        ...questionAnswers,
-      }
+      return row
     })
 
-    // ถ้าต้องการ Export Excel
+    // เพิ่มลำดับ
+    reportData.forEach((r, idx) => { r['ลำดับ'] = idx + 1 })
+
+    // 7. ถ้า Export Excel
     if (exportType === 'excel') {
       const workbook = XLSX.utils.book_new()
 
-      // Sheet 1: รายงานคำตอบละเอียด
+      // Sheet 1: รายงานคำตอบ
       const worksheet = XLSX.utils.json_to_sheet(reportData)
-
-      // ตั้งค่าความกว้างคอลัมน์
-      const colWidths = [
-        { wch: 15 },  // student_code
-        { wch: 30 },  // full_name
-        { wch: 10 },  // section
-        { wch: 20 },  // session_title
-        { wch: 20 },  // submitted_at
-        { wch: 10 },  // score
-        { wch: 10 },  // total_score
-        { wch: 10 },  // percentage
-        { wch: 10 },  // passed
-        { wch: 12 },  // correct_count
-        { wch: 12 },  // total_questions
-      ]
-
-      // เพิ่มคอลัมน์สำหรับแต่ละข้อ (Q1, Q1_status, Q2, Q2_status, ...)
-      questions.forEach(() => {
-        colWidths.push({ wch: 8 })  // Qn
-        colWidths.push({ wch: 8 })  // Qn_status
-      })
-
-      worksheet['!cols'] = colWidths
-
-      // Freeze panes (ตรึงคอลัมน์แรก)
-      worksheet['!freeze'] = { xSplit: 10, ySplit: 1 }
-
       XLSX.utils.book_append_sheet(workbook, worksheet, 'รายงานคำตอบ')
 
-      // Sheet 2: สรุปสถิติ
-      const summaryData = questions.map((q: any, idx: number) => {
+      // Sheet 2: สรุปสถิติรายข้อ
+      const summaryData = (questions || []).map((q: any, idx: number) => {
         let correctCount = 0
         let totalCount = 0
 
         reportData.forEach((student: any) => {
-          const answer = student[`Q${q.order_number}`]
-          if (answer && answer !== '-') {
+          const status = student[`Q${idx + 1}_status`]
+          if (status) {
             totalCount++
-            if (student[`Q${q.order_number}_status`] === '✓') {
-              correctCount++
-            }
+            if (status === '✓') correctCount++
           }
         })
 
@@ -184,20 +139,19 @@ export async function GET(
           'ตอบถูก': correctCount,
           'ตอบผิด': totalCount - correctCount,
           'ความถูกต้อง (%)': Math.round(accuracy * 10) / 10,
-          'คำตอบที่ถูก': q.correct_answer,
+          'คำตอบที่ถูก': q.correct_answer || '-',
         }
       })
 
       const summarySheet = XLSX.utils.json_to_sheet(summaryData)
       summarySheet['!cols'] = [
-        { wch: 8 }, { wch: 20 }, { wch: 12 }, { wch: 10 },
+        { wch: 8 }, { wch: 25 }, { wch: 12 }, { wch: 10 },
         { wch: 10 }, { wch: 15 }, { wch: 12 }
       ]
       XLSX.utils.book_append_sheet(workbook, summarySheet, 'สรุปสถิติรายข้อ')
 
-      // สร้าง Buffer และส่งกลับ
       const excelBuffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
-      const fileName = `${exam.courses?.course_code || 'exam'}_${exam.title}_detailed_report.xlsx`
+      const fileName = `${exam.courses?.course_code || 'exam'}_${exam.title}_detailed.xlsx`
 
       return new NextResponse(excelBuffer, {
         headers: {
@@ -207,14 +161,14 @@ export async function GET(
       })
     }
 
-    // Return JSON สำหรับแสดงในหน้าเว็บ
+    // Return JSON
     return NextResponse.json({
       exam: {
         course_code: exam.courses?.course_code,
         course_name: exam.courses?.course_name,
         title: exam.title,
       },
-      questions: questions.map((q: any, idx: number) => ({
+      questions: (questions || []).map((q: any, idx: number) => ({
         order: idx + 1,
         id: q.id,
         question_text: q.question_text,
