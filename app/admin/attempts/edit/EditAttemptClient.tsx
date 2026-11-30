@@ -60,6 +60,25 @@ export default function EditAttemptClient() {
     }))
   }
 
+  // ⭐ ฟังก์ชันใหม่: ตั้งคำตอบทุกข้อให้ถูกต้องทั้งหมด
+  const handleSetAllCorrect = () => {
+    if (!confirm('⚠️ ยืนยันการตั้งคำตอบทุกข้อให้ถูกต้อง?\n\nคะแนนจะเปลี่ยนเป็น 100% เต็ม\nการกระทำนี้จะแทนที่คำตอบเดิมทั้งหมด')) {
+      return
+    }
+
+    const allCorrectAnswers: Record<string, string> = {}
+    questions.forEach((q) => {
+      allCorrectAnswers[q.id] = q.correct_answer || ''
+    })
+    setAnswers(allCorrectAnswers)
+
+    // แสดงแจ้งเตือน
+    setShowSaved(false)
+    setTimeout(() => {
+      alert('✅ ตั้งคำตอบทุกข้อถูกต้องแล้ว!\nกรุณากด "💾 บันทึกคำตอบ" เพื่อบันทึกการเปลี่ยนแปลง')
+    }, 100)
+  }
+
   const handleSave = async () => {
     if (!confirm('ยืนยันการบันทึกคำตอบใหม่? คะแนนจะถูกคำนวณใหม่')) {
       return
@@ -164,35 +183,59 @@ export default function EditAttemptClient() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-8">
+        {/* Student & Exam Info */}
         <div className="bg-white rounded-lg shadow p-6 mb-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <h3 className="text-sm font-semibold text-gray-500 mb-2">👤 ข้อมูลนักศึกษา</h3>
               <div className="space-y-2">
-                <div><span className="text-xs text-gray-500">รหัส:</span><span className="ml-2 font-mono font-medium">{attempt.student_code}</span></div>
-                <div><span className="text-xs text-gray-500">ชื่อ:</span><span className="ml-2 font-medium">{attempt.student_name}</span></div>
-                <div><span className="text-xs text-gray-500">อีเมล:</span><span className="ml-2 text-sm">{attempt.student_email || '-'}</span></div>
+                <div>
+                  <span className="text-xs text-gray-500">รหัส:</span>
+                  <span className="ml-2 font-mono font-medium">{attempt.student_code}</span>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500">ชื่อ:</span>
+                  <span className="ml-2 font-medium">{attempt.student_name}</span>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500">อีเมล:</span>
+                  <span className="ml-2 text-sm">{attempt.student_email || '-'}</span>
+                </div>
               </div>
             </div>
             <div>
               <h3 className="text-sm font-semibold text-gray-500 mb-2">📝 ข้อมูลข้อสอบ</h3>
               <div className="space-y-2">
-                <div><span className="text-xs text-gray-500">วิชา:</span><span className="ml-2 font-medium">{attempt.course_code} - {attempt.course_name}</span></div>
-                <div><span className="text-xs text-gray-500">ข้อสอบ:</span><span className="ml-2 font-medium">{attempt.exam_title}</span></div>
-                <div><span className="text-xs text-gray-500">รอบสอบ:</span><span className="ml-2">{attempt.session_title}</span></div>
+                <div>
+                  <span className="text-xs text-gray-500">วิชา:</span>
+                  <span className="ml-2 font-medium">{attempt.course_code} - {attempt.course_name}</span>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500">ข้อสอบ:</span>
+                  <span className="ml-2 font-medium">{attempt.exam_title}</span>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500">รอบสอบ:</span>
+                  <span className="ml-2">{attempt.session_title}</span>
+                </div>
               </div>
             </div>
           </div>
 
+          {/* Score Summary */}
           <div className="mt-6 p-4 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-lg border border-indigo-200">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div>
                 <div className="text-xs text-gray-600">คะแนนที่ได้</div>
-                <div className="text-2xl font-bold text-indigo-700">{attempt.score} / {attempt.total_score}</div>
+                <div className="text-2xl font-bold text-indigo-700">
+                  {attempt.score} / {attempt.total_score}
+                </div>
               </div>
               <div>
                 <div className="text-xs text-gray-600">เปอร์เซ็นต์</div>
-                <div className="text-2xl font-bold text-purple-700">{attempt.percentage?.toFixed(1)}%</div>
+                <div className="text-2xl font-bold text-purple-700">
+                  {attempt.percentage?.toFixed(1)}%
+                </div>
               </div>
               <div>
                 <div className="text-xs text-gray-600">สถานะ</div>
@@ -202,22 +245,37 @@ export default function EditAttemptClient() {
               </div>
               <div>
                 <div className="text-xs text-gray-600">เวลาที่ใช้</div>
-                <div className="text-lg font-semibold text-gray-700">{Math.floor((attempt.time_used || 0) / 60)} นาที</div>
+                <div className="text-lg font-semibold text-gray-700">
+                  {Math.floor((attempt.time_used || 0) / 60)} นาที
+                </div>
               </div>
             </div>
           </div>
         </div>
 
+        {/* Questions List */}
         <div className="bg-white rounded-lg shadow p-6 mb-6">
-          <div className="flex justify-between items-center mb-4">
+          <div className="flex flex-wrap justify-between items-center mb-4 gap-3">
             <h2 className="text-lg font-semibold">📋 รายการคำถาม ({questions.length} ข้อ)</h2>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="px-6 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 font-medium disabled:bg-green-300"
-            >
-              {saving ? '⏳ กำลังบันทึก...' : '💾 บันทึกคำตอบ'}
-            </button>
+            <div className="flex gap-2 flex-wrap">
+              {/* ⭐ ปุ่มถูกหมด */}
+              <button
+                onClick={handleSetAllCorrect}
+                disabled={saving}
+                className="px-5 py-2 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md transition-all"
+                title="ตั้งคำตอบทุกข้อให้ถูกต้อง (คะแนน 100%)"
+              >
+                ✅ ถูกหมด
+              </button>
+              {/* ปุ่มบันทึก */}
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className="px-5 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 font-medium disabled:bg-green-300 shadow-md"
+              >
+                {saving ? '⏳ กำลังบันทึก...' : '💾 บันทึกคำตอบ'}
+              </button>
+            </div>
           </div>
 
           {showSaved && (
@@ -234,26 +292,42 @@ export default function EditAttemptClient() {
               const availableOptions = getAvailableOptions(q)
 
               return (
-                <div key={q.id} className={`border rounded-lg p-4 ${isCorrect ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
+                <div
+                  key={q.id}
+                  className={`border rounded-lg p-4 transition-colors ${
+                    isCorrect ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <div className="flex-shrink-0">
-                      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${isCorrect ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
+                      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${
+                        isCorrect ? 'bg-green-500 text-white' : 'bg-red-500 text-white'
+                      }`}>
                         {idx + 1}
                       </span>
                     </div>
                     <div className="flex-1">
                       <div className="mb-2">
                         <p className="font-medium text-gray-900">{q.question_text}</p>
-                        <p className="text-xs text-gray-500 mt-1">คะแนน: {q.points} ข้อ | หัวข้อ: {q.topic || '-'}</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          คะแนน: {q.points} ข้อ | หัวข้อ: {q.topic || '-'}
+                        </p>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+                        {/* คำตอบของนักศึกษา */}
                         <div>
-                          <label className="block text-xs font-medium text-gray-700 mb-1">🔵 คำตอบของนักศึกษา (เลือกใหม่ได้)</label>
+                          <label className="block text-xs font-medium text-gray-700 mb-1">
+                            🔵 คำตอบของนักศึกษา (เลือกใหม่ได้)
+                          </label>
                           <select
                             value={currentAnswer}
                             onChange={(e) => handleAnswerChange(q.id, e.target.value)}
-                            className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${isCorrect ? 'border-green-300 focus:ring-green-500' : 'border-red-300 focus:ring-red-500'}`}
+                            className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${
+                              isCorrect
+                                ? 'border-green-300 focus:ring-green-500'
+                                : 'border-red-300 focus:ring-red-500'
+                            }`}
                           >
                             <option value="">-- ไม่ตอบ --</option>
                             {availableOptions.map((opt) => (
@@ -264,22 +338,32 @@ export default function EditAttemptClient() {
                           </select>
                         </div>
 
+                        {/* คำตอบที่ถูกต้อง */}
                         <div>
-                          <label className="block text-xs font-medium text-gray-700 mb-1">✅ คำตอบที่ถูกต้อง</label>
+                          <label className="block text-xs font-medium text-gray-700 mb-1">
+                            ✅ คำตอบที่ถูกต้อง
+                          </label>
                           <div className="px-3 py-2 bg-green-100 border border-green-300 rounded-md font-medium text-green-800">
                             {correctAnswer}. {getOptionText(q, correctAnswer)}
                           </div>
                         </div>
                       </div>
 
+                      {/* แสดงสถานะ */}
                       <div className="mt-2 flex items-center gap-2">
                         {isCorrect ? (
-                          <span className="text-xs px-2 py-1 bg-green-100 text-green-800 rounded-full">✅ ถูกต้อง</span>
+                          <span className="text-xs px-2 py-1 bg-green-100 text-green-800 rounded-full">
+                            ✅ ถูกต้อง
+                          </span>
                         ) : (
-                          <span className="text-xs px-2 py-1 bg-red-100 text-red-800 rounded-full">❌ ผิด</span>
+                          <span className="text-xs px-2 py-1 bg-red-100 text-red-800 rounded-full">
+                            ❌ ผิด
+                          </span>
                         )}
                         {currentAnswer && (
-                          <span className="text-xs text-gray-600">นักศึกษาตอบ: <strong>{currentAnswer}</strong></span>
+                          <span className="text-xs text-gray-600">
+                            นักศึกษาตอบ: <strong>{currentAnswer}</strong>
+                          </span>
                         )}
                       </div>
                     </div>
@@ -290,6 +374,7 @@ export default function EditAttemptClient() {
           </div>
         </div>
 
+        {/* Bottom Save Button */}
         <div className="flex gap-4">
           <button
             onClick={() => router.push('/admin/exams')}
@@ -298,9 +383,16 @@ export default function EditAttemptClient() {
             ← ยกเลิกและกลับ
           </button>
           <button
+            onClick={handleSetAllCorrect}
+            disabled={saving}
+            className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md"
+          >
+            ✅ ถูกหมด (ตั้งทุกข้อให้ถูก)
+          </button>
+          <button
             onClick={handleSave}
             disabled={saving}
-            className="flex-1 px-6 py-3 bg-green-600 text-white rounded-md hover:bg-green-700 font-medium disabled:bg-green-300"
+            className="flex-1 px-6 py-3 bg-green-600 text-white rounded-md hover:bg-green-700 font-medium disabled:bg-green-300 shadow-md"
           >
             {saving ? '⏳ กำลังบันทึก...' : '💾 บันทึกคำตอบ'}
           </button>
