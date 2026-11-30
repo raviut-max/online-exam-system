@@ -2,11 +2,11 @@ import { Suspense } from 'react'
 import ResultsClient from './ResultsClient'
 
 // บังคับให้เป็น Dynamic Route เสมอ
-export const instant = false
+export const dynamic = 'force-dynamic'
 
 export default async function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  
+
   return (
     <Suspense fallback={
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
