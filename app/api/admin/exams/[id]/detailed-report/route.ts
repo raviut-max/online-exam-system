@@ -27,7 +27,7 @@ export async function GET(
       return NextResponse.json({ error: 'ไม่พบข้อสอบ' }, { status: 404 })
     }
 
-    // 2. ดึงโจทย์ทั้งหมด
+    // 2. ดึงโจทย์ทั้งหมด (เรียงตาม order_number)
     const { data: questions } = await supabase
       .from('questions')
       .select('id, order_number, question_text, correct_answer, topic')
@@ -41,7 +41,7 @@ export async function GET(
       .eq('exam_id', examId)
     const sessionIds = sessions?.map((s: any) => s.id) || []
 
-    // 4. ดึง Attempts
+    // 4. ดึง Attempts ที่ส่งแล้ว (เรียงตาม student_code)
     const { data: attempts } = await supabase
       .from('exam_attempts')
       .select(`
@@ -50,9 +50,8 @@ export async function GET(
       `)
       .in('session_id', sessionIds)
       .not('submitted_at', 'is', null)
-      .order('submitted_at', { ascending: true })
 
-    // 5. ดึงข้อมูลนักศึกษา
+    // 5. ดึงข้อมูลนักศึกษา (เรียงตาม student_code)
     const studentIds = [...new Set((attempts || []).map((a: any) => a.student_id))]
     let studentsMap: Record<string, any> = {}
     let enrollmentsMap: Record<string, string> = {}
@@ -78,55 +77,110 @@ export async function GET(
       }
     }
 
-    // 6. สร้างข้อมูลรายงาน
-    const reportData = (attempts || []).map((attempt: any) => {
-      const student = studentsMap[attempt.student_id] || {}
-      const answers = attempt.answers || {}
-      const session = sessions?.find((s: any) => s.id === attempt.session_id)
-
-      const row: Record<string, any> = {
-        'ลำดับ': 0,
-        'รหัสนักศึกษา': student.student_code || '-',
-        'ชื่อ-นามสกุล': student.full_name || '-',
-        'กลุ่ม': enrollmentsMap[attempt.student_id] || '-',
-        'คะแนน': attempt.score || 0,
-        'คะแนนเต็ม': attempt.total_score || 0,
-        'เปอร์เซ็นต์': attempt.percentage || 0,
-        'สถานะ': attempt.passed ? 'ผ่าน' : 'ไม่ผ่าน',
-      }
-
-      // เพิ่มคอลัมน์สำหรับแต่ละข้อ
-      ;(questions || []).forEach((q: any, idx: number) => {
-        const studentAnswer = answers[q.id] || ''
-        const isCorrect = studentAnswer.toUpperCase() === (q.correct_answer || '').toUpperCase()
-        row[`Q${idx + 1}`] = studentAnswer || '-'
-        row[`Q${idx + 1}_status`] = isCorrect ? '✓' : '✗'
-      })
-
-      return row
+    // 6. สร้างข้อมูลนักศึกษาพร้อมคำตอบ (เรียงตาม student_code)
+    const sortedAttempts = (attempts || []).sort((a: any, b: any) => {
+      const codeA = studentsMap[a.student_id]?.student_code || ''
+      const codeB = studentsMap[b.student_id]?.student_code || ''
+      return codeA.localeCompare(codeB)
     })
 
-    // เพิ่มลำดับ
-    reportData.forEach((r, idx) => { r['ลำดับ'] = idx + 1 })
+    const studentData = sortedAttempts.map((attempt: any) => {
+      const student = studentsMap[attempt.student_id] || {}
+      const answers = attempt.answers || {}
+      return {
+        student_id: attempt.student_id,
+        student_code: student.student_code || '-',
+        full_name: student.full_name || '-',
+        section: enrollmentsMap[attempt.student_id] || '-',
+        score: attempt.score || 0,
+        total_score: attempt.total_score || 0,
+        percentage: attempt.percentage || 0,
+        passed: attempt.passed,
+        answers: answers,
+      }
+    })
 
     // 7. ถ้า Export Excel
     if (exportType === 'excel') {
       const workbook = XLSX.utils.book_new()
+      const totalQuestions = questions?.length || 0
+      const QUESTIONS_PER_PAGE = 10
 
-      // Sheet 1: รายงานคำตอบ
-      const worksheet = XLSX.utils.json_to_sheet(reportData)
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'รายงานคำตอบ')
+      // คำนวณจำนวนหน้า (sheets)
+      const totalPages = Math.ceil(totalQuestions / QUESTIONS_PER_PAGE)
 
-      // Sheet 2: สรุปสถิติรายข้อ
+      // สร้าง Sheets สำหรับแต่ละช่วงข้อ (Q1-Q10, Q11-Q20, ...)
+      for (let page = 0; page < totalPages; page++) {
+        const startIdx = page * QUESTIONS_PER_PAGE
+        const endIdx = Math.min(startIdx + QUESTIONS_PER_PAGE, totalQuestions)
+        const pageQuestions = questions?.slice(startIdx, endIdx) || []
+
+        const sheetName = `Q${startIdx + 1}-Q${endIdx}`
+
+        // สร้างข้อมูลสำหรับ Sheet นี้
+        const sheetData = studentData.map((student: any) => {
+          const row: Record<string, any> = {
+            'รหัสนักศึกษา': student.student_code,
+            'ชื่อ-นามสกุล': student.full_name,
+            'กลุ่ม': student.section,
+            'คะแนน': student.score,
+            'คะแนนเต็ม': student.total_score,
+            'เปอร์เซ็นต์': `${student.percentage.toFixed(1)}%`,
+            'สถานะ': student.passed ? 'ผ่าน' : 'ไม่ผ่าน',
+          }
+
+          // เพิ่มคอลัมน์สำหรับแต่ละข้อในหน้านี้
+          pageQuestions.forEach((q: any, idx: number) => {
+            const questionNum = startIdx + idx + 1
+            const studentAnswer = student.answers[q.id] || ''
+            const isCorrect = studentAnswer.toUpperCase() === (q.correct_answer || '').toUpperCase()
+
+            row[`Q${questionNum}`] = studentAnswer || '-'
+            row[`Q${questionNum}_R`] = isCorrect ? '✓' : '✗'
+          })
+
+          return row
+        })
+
+        // สร้าง Sheet
+        const worksheet = XLSX.utils.json_to_sheet(sheetData)
+
+        // ตั้งค่าความกว้างคอลัมน์
+        const colWidths = [
+          { wch: 15 },  // รหัสนักศึกษา
+          { wch: 35 },  // ชื่อ-นามสกุล
+          { wch: 8 },   // กลุ่ม
+          { wch: 10 },  // คะแนน
+          { wch: 10 },  // คะแนนเต็ม
+          { wch: 12 },  // เปอร์เซ็นต์
+          { wch: 10 },  // สถานะ
+        ]
+
+        // เพิ่มคอลัมน์สำหรับแต่ละข้อ (Qn, Qn_R)
+        pageQuestions.forEach(() => {
+          colWidths.push({ wch: 8 })   // Qn
+          colWidths.push({ wch: 8 })   // Qn_R
+        })
+
+        worksheet['!cols'] = colWidths
+
+        // ตรึงคอลัมน์ (freeze panes) - ตรึง 7 คอลัมน์แรก (รหัสนักศึกษา - สถานะ)
+        worksheet['!freeze'] = { xSplit: 7, ySplit: 1 }
+
+        XLSX.utils.book_append_sheet(workbook, worksheet, sheetName)
+      }
+
+      // Sheet สรุปสถิติรายข้อ
       const summaryData = (questions || []).map((q: any, idx: number) => {
         let correctCount = 0
         let totalCount = 0
 
-        reportData.forEach((student: any) => {
-          const status = student[`Q${idx + 1}_status`]
-          if (status) {
+        studentData.forEach((student: any) => {
+          const studentAnswer = student.answers[q.id] || ''
+          if (studentAnswer && studentAnswer !== '-') {
             totalCount++
-            if (status === '✓') correctCount++
+            const isCorrect = studentAnswer.toUpperCase() === (q.correct_answer || '').toUpperCase()
+            if (isCorrect) correctCount++
           }
         })
 
@@ -150,6 +204,7 @@ export async function GET(
       ]
       XLSX.utils.book_append_sheet(workbook, summarySheet, 'สรุปสถิติรายข้อ')
 
+      // สร้าง Buffer และส่งกลับ
       const excelBuffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
       const fileName = `${exam.courses?.course_code || 'exam'}_${exam.title}_detailed.xlsx`
 
@@ -161,7 +216,7 @@ export async function GET(
       })
     }
 
-    // Return JSON
+    // Return JSON สำหรับแสดงในหน้าเว็บ
     return NextResponse.json({
       exam: {
         course_code: exam.courses?.course_code,
@@ -175,7 +230,7 @@ export async function GET(
         correct_answer: q.correct_answer,
         topic: q.topic,
       })),
-      report: reportData,
+      report: studentData,
     })
 
   } catch (error: any) {
