@@ -29,11 +29,15 @@ export default function ResultsClient({ examId }: { examId: string }) {
   const loadResults = async () => {
     setLoading(true)
     try {
-      const res = await fetch(`/api/admin/exams/${examId}/results`)
+      // ⭐ เปลี่ยนจาก GET เป็น POST เพื่อดึง JSON (ไม่ใช่ Excel)
+      const res = await fetch(`/api/admin/exams/${examId}/results`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      })
       const data = await res.json()
       
       if (res.ok) {
-        setExam(data.exam)
+        setExam(data.exam_info)  // ⭐ Backend ส่งกลับเป็น exam_info
         setResults(data.results || [])
       } else {
         alert(data.error || 'ไม่สามารถโหลดข้อมูลได้')
