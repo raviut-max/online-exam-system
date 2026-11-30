@@ -7,17 +7,23 @@ export default function ResultsClient({ examId }: { examId: string }) {
   const [results, setResults] = useState<any[]>([])
   const [exam, setExam] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  
+  // States สำหรับตัวกรอง
   const [search, setSearch] = useState('')
   const [filterSection, setFilterSection] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
 
   useEffect(() => {
+    // ตรวจสอบสิทธิ์ Admin
     const storedAdmin = localStorage.getItem('admin')
     if (!storedAdmin) {
       router.push('/admin-login')
       return
     }
+    
+    // โหลดข้อมูลเมื่อ component mount
     loadResults()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router])
 
   const loadResults = async () => {
@@ -25,6 +31,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
     try {
       const res = await fetch(`/api/admin/exams/${examId}/results`)
       const data = await res.json()
+      
       if (res.ok) {
         setExam(data.exam)
         setResults(data.results || [])
@@ -40,37 +47,44 @@ export default function ResultsClient({ examId }: { examId: string }) {
   }
 
   const handleDelete = async (attemptId: string, studentName: string) => {
-    if (!confirm(`ต้องการลบผลสอบของ ${studentName} ใช่หรือไม่?`)) return
+    if (!confirm(`ต้องการลบผลสอบของ ${studentName} ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`)) return
+    
     try {
       const res = await fetch(`/api/admin/exams/${examId}/results`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ attempt_id: attemptId }),
       })
+      
       if (res.ok) {
-        loadResults()
+        loadResults() // โหลดข้อมูลใหม่หลังจากลบ
         alert('ลบผลสอบสำเร็จ')
       } else {
-        alert('ลบไม่สำเร็จ')
+        const data = await res.json()
+        alert(data.error || 'ลบไม่สำเร็จ')
       }
     } catch (err) {
-      alert('เกิดข้อผิดพลาด')
+      console.error('Delete error:', err)
+      alert('เกิดข้อผิดพลาดในการลบข้อมูล')
     }
   }
 
-  // กรองข้อมูล
+  // ฟังก์ชันกรองข้อมูล
   const filteredResults = results.filter((r) => {
     const matchSearch = !search || 
       r.student_code?.toLowerCase().includes(search.toLowerCase()) ||
       r.full_name?.toLowerCase().includes(search.toLowerCase())
+    
     const matchSection = !filterSection || r.section === filterSection
+    
     const matchStatus = !filterStatus || 
       (filterStatus === 'passed' && r.passed) ||
       (filterStatus === 'failed' && !r.passed)
+      
     return matchSearch && matchSection && matchStatus
   })
 
-  // สรุปสถิติ
+  // คำนวณสถิติ
   const totalStudents = results.length
   const passedCount = results.filter((r) => r.passed).length
   const failedCount = totalStudents - passedCount
@@ -78,6 +92,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
     ? (results.reduce((sum, r) => sum + (r.percentage || 0), 0) / totalStudents).toFixed(1)
     : '0'
 
+  // จัดรูปแบบวันที่และเวลา
   const formatDateTime = (dateString: string | null) => {
     if (!dateString) return '-'
     const date = new Date(dateString)
@@ -114,7 +129,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
           )}
           <button
             onClick={() => router.push('/admin/exams')}
-            className="text-sm text-indigo-200 hover:text-white mt-1"
+            className="text-sm text-indigo-200 hover:text-white mt-1 flex items-center gap-1"
           >
             ← กลับหน้าจัดการข้อสอบ
           </button>
@@ -122,7 +137,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-8">
-        {/* Stats */}
+        {/* Stats Cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-lg shadow p-4 border-l-4 border-indigo-500">
             <div className="text-sm text-gray-500">👥 ผู้เข้าสอบ</div>
@@ -147,7 +162,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <input
               type="text"
-              placeholder="🔍 ค้นหารหัสหรือชื่อ..."
+              placeholder="🔍 ค้นหารหัสนักศึกษา หรือ ชื่อ..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="px-4 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -157,7 +172,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
               onChange={(e) => setFilterSection(e.target.value)}
               className="px-4 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="">-- ทุกกลุ่ม --</option>
+              <option value="">-- ทุกกลุ่มเรียน --</option>
               <option value="001">กลุ่ม 001</option>
               <option value="002">กลุ่ม 002</option>
               <option value="003">กลุ่ม 003</option>
@@ -178,7 +193,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
         <div className="bg-white rounded-lg shadow overflow-hidden">
           {filteredResults.length === 0 ? (
             <div className="p-8 text-center text-gray-500">
-              {results.length === 0 ? 'ยังไม่มีผู้เข้าสอบ' : 'ไม่พบข้อมูลที่ตรงกับตัวกรอง'}
+              {results.length === 0 ? 'ยังไม่มีผู้เข้าสอบในข้อสอบนี้' : 'ไม่พบข้อมูลที่ตรงกับตัวกรอง'}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -186,7 +201,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">#</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">รหัส</th>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">รหัสนักศึกษา</th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">ชื่อ-นามสกุล</th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">กลุ่ม</th>
                     <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">คะแนน</th>
@@ -198,7 +213,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
                 </thead>
                 <tbody className="divide-y divide-gray-200">
                   {filteredResults.map((r, idx) => (
-                    <tr key={r.id} className="hover:bg-gray-50">
+                    <tr key={r.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-4 py-3 text-sm text-gray-500">{idx + 1}</td>
                       <td className="px-4 py-3 text-sm font-mono font-medium">{r.student_code}</td>
                       <td className="px-4 py-3 text-sm font-medium">{r.full_name}</td>
@@ -211,11 +226,11 @@ export default function ResultsClient({ examId }: { examId: string }) {
                       </td>
                       <td className="px-4 py-3 text-sm text-center">
                         {r.passed ? (
-                          <span className="px-2 py-1 text-xs bg-green-100 text-green-800 rounded-full">
+                          <span className="px-2 py-1 text-xs bg-green-100 text-green-800 rounded-full font-medium">
                             ✅ ผ่าน
                           </span>
                         ) : (
-                          <span className="px-2 py-1 text-xs bg-red-100 text-red-800 rounded-full">
+                          <span className="px-2 py-1 text-xs bg-red-100 text-red-800 rounded-full font-medium">
                             ❌ ไม่ผ่าน
                           </span>
                         )}
@@ -224,15 +239,19 @@ export default function ResultsClient({ examId }: { examId: string }) {
                         {formatDateTime(r.submitted_at)}
                       </td>
                       <td className="px-4 py-3 text-sm text-right space-x-2">
+                        {/* ⭐ ปุ่มแก้ไขคำตอบ (ลิงก์ไปหน้า Edit Attempt) */}
                         <button
                           onClick={() => router.push(`/admin/attempts/edit?id=${r.id}`)}
-                          className="text-indigo-600 hover:text-indigo-800 text-xs font-medium px-2 py-1 rounded hover:bg-indigo-50"
+                          className="text-indigo-600 hover:text-indigo-800 text-xs font-medium px-2 py-1 rounded hover:bg-indigo-50 transition-colors"
+                          title="แก้ไขคำตอบและคำนวณคะแนนใหม่"
                         >
                           ✏️ แก้ไข
                         </button>
+                        {/* ปุ่มลบ */}
                         <button
                           onClick={() => handleDelete(r.id, r.full_name)}
-                          className="text-red-600 hover:text-red-800 text-xs font-medium px-2 py-1 rounded hover:bg-red-50"
+                          className="text-red-600 hover:text-red-800 text-xs font-medium px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                          title="ลบผลสอบนี้"
                         >
                           🗑️ ลบ
                         </button>
@@ -245,9 +264,19 @@ export default function ResultsClient({ examId }: { examId: string }) {
           )}
         </div>
 
-        {/* Footer */}
-        <div className="mt-4 text-sm text-gray-500">
-          แสดง {filteredResults.length} จากทั้งหมด {totalStudents} คน
+        {/* Footer Stats */}
+        <div className="mt-4 text-sm text-gray-500 flex justify-between items-center">
+          <div>
+            แสดง {filteredResults.length} จากทั้งหมด {totalStudents} คน
+          </div>
+          {(search || filterSection || filterStatus) && (
+            <button 
+              onClick={() => { setSearch(''); setFilterSection(''); setFilterStatus(''); }}
+              className="text-indigo-600 hover:text-indigo-800 font-medium"
+            >
+              ✕ ล้างตัวกรองทั้งหมด
+            </button>
+          )}
         </div>
       </main>
     </div>
