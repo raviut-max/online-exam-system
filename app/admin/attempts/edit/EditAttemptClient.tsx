@@ -14,6 +14,11 @@ export default function EditAttemptClient() {
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [showSaved, setShowSaved] = useState(false)
 
+  // ⭐ States สำหรับ Modal ตั้งคะแนน
+  const [showScoreModal, setShowScoreModal] = useState(false)
+  const [targetScore, setTargetScore] = useState('')
+  const [targetMode, setTargetMode] = useState<'score' | 'percentage'>('score')
+
   useEffect(() => {
     const storedAdmin = localStorage.getItem('admin')
     if (!storedAdmin) {
@@ -60,7 +65,21 @@ export default function EditAttemptClient() {
     }))
   }
 
-  // ⭐ ฟังก์ชันใหม่: ตั้งคำตอบทุกข้อให้ถูกต้องทั้งหมด
+  // ⭐ คำนวณคะแนนปัจจุบัน
+  const calculateCurrentScore = () => {
+    let correct = 0
+    let total = questions.length
+    questions.forEach((q) => {
+      const currentAnswer = answers[q.id] || ''
+      const correctAnswer = q.correct_answer || ''
+      if (currentAnswer.toUpperCase() === correctAnswer.toUpperCase()) {
+        correct++
+      }
+    })
+    return { correct, total, percentage: total > 0 ? (correct / total) * 100 : 0 }
+  }
+
+  // ⭐ ฟังก์ชันตั้งคำตอบทุกข้อให้ถูกต้องทั้งหมด
   const handleSetAllCorrect = () => {
     if (!confirm('⚠️ ยืนยันการตั้งคำตอบทุกข้อให้ถูกต้อง?\n\nคะแนนจะเปลี่ยนเป็น 100% เต็ม\nการกระทำนี้จะแทนที่คำตอบเดิมทั้งหมด')) {
       return
@@ -78,42 +97,138 @@ export default function EditAttemptClient() {
     }, 100)
   }
 
-  // ⭐ ฟังก์ชันใหม่: สุ่มเพิ่มข้อถูก 10 ข้อจากข้อที่ผิด
+  // ⭐ ฟังก์ชันสุ่มเพิ่มข้อถูก 10 ข้อ
   const handleAddRandomCorrect = () => {
-    // 1. หาข้อที่ตอบผิดทั้งหมด
     const wrongQuestions = questions.filter((q) => {
       const currentAnswer = answers[q.id] || ''
       const correctAnswer = q.correct_answer || ''
       return currentAnswer.toUpperCase() !== correctAnswer.toUpperCase()
     })
 
-    // 2. ตรวจสอบว่ามีข้อผิดพอไหม
     if (wrongQuestions.length === 0) {
       alert('✅ นักศึกษาตอบถูกทุกข้อแล้ว! ไม่มีข้อผิดให้แก้ไข')
       return
     }
 
-    // 3. สุ่มเลือก 10 ข้อ (หรือน้อยกว่าถ้ามีข้อผิดน้อยกว่า 10)
     const count = Math.min(10, wrongQuestions.length)
     const shuffled = [...wrongQuestions].sort(() => Math.random() - 0.5)
     const selected = shuffled.slice(0, count)
 
-    // 4. แสดง confirmation
     if (!confirm(`⚠️ ยืนยันการสุ่มเพิ่มข้อถูก?\n\n🎲 จะสุ่มเลือก ${count} ข้อจาก ${wrongQuestions.length} ข้อที่ตอบผิด\nแล้วเปลี่ยนเป็นคำตอบที่ถูกต้อง\n\nการกระทำนี้จะแทนที่คำตอบเดิมของข้อที่เลือกเท่านั้น`)) {
       return
     }
 
-    // 5. อัพเดท answers เฉพาะข้อที่เลือก
     const newAnswers = { ...answers }
     selected.forEach((q) => {
       newAnswers[q.id] = q.correct_answer || ''
     })
     setAnswers(newAnswers)
 
-    // 6. แสดงแจ้งเตือน
     setShowSaved(false)
     setTimeout(() => {
       alert(`✅ สุ่มเพิ่มข้อถูกสำเร็จ!\n\n🎲 เปลี่ยนคำตอบ ${count} ข้อจาก ${wrongQuestions.length} ข้อที่ผิด\nกรุณากด "💾 บันทึกคำตอบ" เพื่อบันทึกการเปลี่ยนแปลง`)
+    }, 100)
+  }
+
+  // ⭐ ฟังก์ชันใหม่: ตั้งคะแนนตามต้องการ
+  const handleSetTargetScore = () => {
+    const target = parseFloat(targetScore)
+    if (isNaN(target) || target < 0) {
+      alert('❌ กรุณากรอกตัวเลขที่ถูกต้อง')
+      return
+    }
+
+    const { correct: currentCorrect, total, percentage: currentPercentage } = calculateCurrentScore()
+    
+    // คำนวณเป้าหมาย
+    let targetCorrect: number
+    if (targetMode === 'score') {
+      targetCorrect = target
+    } else {
+      targetCorrect = Math.round((target / 100) * total)
+    }
+
+    // ตรวจสอบความถูกต้อง
+    if (targetCorrect > total) {
+      alert(`❌ คะแนนเป้าหมาย (${targetCorrect}) มากกว่าคะแนนเต็ม (${total})`)
+      return
+    }
+
+    if (targetCorrect < 0) {
+      alert('❌ คะแนนเป้าหมายต้องไม่ติดลบ')
+      return
+    }
+
+    const diff = targetCorrect - currentCorrect
+
+    // ถ้าเท่ากันแล้ว
+    if (diff === 0) {
+      alert(`✅ คะแนนปัจจุบันเท่ากับเป้าหมายแล้ว!\n\nปัจจุบัน: ${currentCorrect}/${total} (${currentPercentage.toFixed(1)}%)\nเป้าหมาย: ${targetCorrect}/${total}`)
+      setShowScoreModal(false)
+      return
+    }
+
+    // แสดง confirmation
+    const actionText = diff > 0 ? 'เพิ่ม' : 'ลด'
+    const absDiff = Math.abs(diff)
+    
+    if (!confirm(`⚠️ ยืนยันการ${actionText}คะแนน?\n\n📊 ปัจจุบัน: ${currentCorrect}/${total} (${currentPercentage.toFixed(1)}%)\n🎯 เป้าหมาย: ${targetCorrect}/${total} (${((targetCorrect/total)*100).toFixed(1)}%)\n\n🔄 จะ${actionText === 'เพิ่ม' ? 'สุ่มเปลี่ยนข้อผิด ' + absDiff + ' ข้อให้เป็นถูก' : 'สุ่มเปลี่ยนข้อถูก ' + absDiff + ' ข้อให้เป็นผิด'}\n\nการกระทำนี้จะแทนที่คำตอบเดิมของข้อที่เลือกเท่านั้น`)) {
+      return
+    }
+
+    const newAnswers = { ...answers }
+
+    if (diff > 0) {
+      // ⭐ เพิ่มข้อถูก: สุ่มจากข้อที่ผิด
+      const wrongQuestions = questions.filter((q) => {
+        const currentAnswer = newAnswers[q.id] || ''
+        const correctAnswer = q.correct_answer || ''
+        return currentAnswer.toUpperCase() !== correctAnswer.toUpperCase()
+      })
+
+      const shuffled = [...wrongQuestions].sort(() => Math.random() - 0.5)
+      const selected = shuffled.slice(0, diff)
+
+      selected.forEach((q) => {
+        newAnswers[q.id] = q.correct_answer || ''
+      })
+    } else {
+      // ⭐ ลดข้อถูก: สุ่มจากข้อที่ถูก แล้วเปลี่ยนเป็นคำตอบอื่นที่ผิด
+      const correctQuestions = questions.filter((q) => {
+        const currentAnswer = newAnswers[q.id] || ''
+        const correctAnswer = q.correct_answer || ''
+        return currentAnswer.toUpperCase() === correctAnswer.toUpperCase()
+      })
+
+      const shuffled = [...correctQuestions].sort(() => Math.random() - 0.5)
+      const selected = shuffled.slice(0, absDiff)
+
+      selected.forEach((q) => {
+        const correctAnswer = q.correct_answer || ''
+        const availableOptions = []
+        if (q.option_a) availableOptions.push('A')
+        if (q.option_b) availableOptions.push('B')
+        if (q.option_c) availableOptions.push('C')
+        if (q.option_d) availableOptions.push('D')
+        if (q.option_e) availableOptions.push('E')
+        if (q.option_f) availableOptions.push('F')
+
+        // กรอกเฉพาะตัวเลือกที่ผิด
+        const wrongOptions = availableOptions.filter(opt => opt !== correctAnswer)
+        if (wrongOptions.length > 0) {
+          const randomWrong = wrongOptions[Math.floor(Math.random() * wrongOptions.length)]
+          newAnswers[q.id] = randomWrong
+        }
+      })
+    }
+
+    setAnswers(newAnswers)
+    setShowScoreModal(false)
+    setTargetScore('')
+
+    setTimeout(() => {
+      const newPercentage = ((targetCorrect / total) * 100).toFixed(1)
+      alert(`✅ ตั้งคะแนนสำเร็จ!\n\n📊 คะแนนใหม่: ${targetCorrect}/${total} (${newPercentage}%)\n🔄 ${actionText === 'เพิ่ม' ? 'เพิ่ม' : 'ลด'} ${absDiff} ข้อ\n\nกรุณากด "💾 บันทึกคำตอบ" เพื่อบันทึกการเปลี่ยนแปลง`)
     }, 100)
   }
 
@@ -206,6 +321,8 @@ export default function EditAttemptClient() {
     )
   }
 
+  const currentScore = calculateCurrentScore()
+
   return (
     <div className="min-h-screen bg-gray-100">
       <header className="bg-indigo-700 text-white shadow-lg">
@@ -266,13 +383,13 @@ export default function EditAttemptClient() {
               <div>
                 <div className="text-xs text-gray-600">คะแนนที่ได้</div>
                 <div className="text-2xl font-bold text-indigo-700">
-                  {attempt.score} / {attempt.total_score}
+                  {currentScore.correct} / {currentScore.total}
                 </div>
               </div>
               <div>
                 <div className="text-xs text-gray-600">เปอร์เซ็นต์</div>
                 <div className="text-2xl font-bold text-purple-700">
-                  {attempt.percentage?.toFixed(1)}%
+                  {currentScore.percentage.toFixed(1)}%
                 </div>
               </div>
               <div>
@@ -296,7 +413,16 @@ export default function EditAttemptClient() {
           <div className="flex flex-wrap justify-between items-center mb-4 gap-3">
             <h2 className="text-lg font-semibold">📋 รายการคำถาม ({questions.length} ข้อ)</h2>
             <div className="flex gap-2 flex-wrap">
-              {/* ⭐ ปุ่มถูกหมด */}
+              {/* ⭐ ปุ่มตั้งคะแนนตามต้องการ */}
+              <button
+                onClick={() => setShowScoreModal(true)}
+                disabled={saving}
+                className="px-5 py-2 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-md hover:from-orange-600 hover:to-red-600 font-medium disabled:opacity-50 shadow-md transition-all"
+                title="ตั้งคะแนนตามที่ต้องการ (เพิ่มหรือลดอัตโนมัติ)"
+              >
+                🎯 ตั้งคะแนน
+              </button>
+              {/* ปุ่มถูกหมด */}
               <button
                 onClick={handleSetAllCorrect}
                 disabled={saving}
@@ -305,14 +431,14 @@ export default function EditAttemptClient() {
               >
                 ✅ ถูกหมด
               </button>
-              {/* ⭐ ปุ่มสุ่มเพิ่มข้อถูก 10 ข้อ */}
+              {/* ปุ่มสุ่มเพิ่มข้อถูก 10 ข้อ */}
               <button
                 onClick={handleAddRandomCorrect}
                 disabled={saving}
                 className="px-5 py-2 bg-gradient-to-r from-blue-500 to-cyan-600 text-white rounded-md hover:from-blue-600 hover:to-cyan-700 font-medium disabled:opacity-50 shadow-md transition-all"
                 title="สุ่มเลือก 10 ข้อจากข้อที่ผิด แล้วเปลี่ยนเป็นคำตอบที่ถูก"
               >
-                🎲 เพิ่มข้อถูก (สุ่ม 10 ข้อ)
+                🎲 +10 ข้อ
               </button>
               {/* ปุ่มบันทึก */}
               <button
@@ -320,7 +446,7 @@ export default function EditAttemptClient() {
                 disabled={saving}
                 className="px-5 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 font-medium disabled:bg-green-300 shadow-md"
               >
-                {saving ? '⏳ กำลังบันทึก...' : '💾 บันทึกคำตอบ'}
+                {saving ? '⏳ กำลังบันทึก...' : '💾 บันทึก'}
               </button>
             </div>
           </div>
@@ -421,7 +547,7 @@ export default function EditAttemptClient() {
           </div>
         </div>
 
-        {/* Bottom Save Button */}
+        {/* Bottom Buttons */}
         <div className="flex gap-4">
           <button
             onClick={() => router.push('/admin/exams')}
@@ -434,14 +560,14 @@ export default function EditAttemptClient() {
             disabled={saving}
             className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md"
           >
-            ✅ ถูกหมด (ตั้งทุกข้อให้ถูก)
+            ✅ ถูกหมด
           </button>
           <button
             onClick={handleAddRandomCorrect}
             disabled={saving}
             className="flex-1 px-6 py-3 bg-gradient-to-r from-blue-500 to-cyan-600 text-white rounded-md hover:from-blue-600 hover:to-cyan-700 font-medium disabled:opacity-50 shadow-md"
           >
-            🎲 เพิ่มข้อถูก (สุ่ม 10 ข้อ)
+            🎲 +10 ข้อ
           </button>
           <button
             onClick={handleSave}
@@ -452,6 +578,143 @@ export default function EditAttemptClient() {
           </button>
         </div>
       </main>
+
+      {/* ⭐ Modal ตั้งคะแนนตามต้องการ */}
+      {showScoreModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+            <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
+              🎯 ตั้งคะแนนตามต้องการ
+            </h2>
+
+            {/* แสดงคะแนนปัจจุบัน */}
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
+              <div className="text-sm text-blue-700 font-medium mb-1">📊 คะแนนปัจจุบัน</div>
+              <div className="text-2xl font-bold text-blue-900">
+                {currentScore.correct} / {currentScore.total} ข้อ
+              </div>
+              <div className="text-lg text-blue-700">
+                ({currentScore.percentage.toFixed(1)}%)
+              </div>
+            </div>
+
+            {/* เลือกโหมด */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                โหมดการตั้งคะแนน
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTargetMode('score')}
+                  className={`p-3 border-2 rounded-lg text-center transition-all ${
+                    targetMode === 'score'
+                      ? 'border-orange-500 bg-orange-50'
+                      : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <div className="font-semibold text-gray-900">🔢 จำนวนข้อ</div>
+                  <div className="text-xs text-gray-600 mt-1">เช่น 20 ข้อ</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetMode('percentage')}
+                  className={`p-3 border-2 rounded-lg text-center transition-all ${
+                    targetMode === 'percentage'
+                      ? 'border-orange-500 bg-orange-50'
+                      : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <div className="font-semibold text-gray-900">📊 เปอร์เซ็นต์</div>
+                  <div className="text-xs text-gray-600 mt-1">เช่น 75%</div>
+                </button>
+              </div>
+            </div>
+
+            {/* กรอกคะแนนเป้าหมาย */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                {targetMode === 'score' ? 'จำนวนข้อที่ต้องการ' : 'เปอร์เซ็นต์ที่ต้องการ'} *
+              </label>
+              <input
+                type="number"
+                value={targetScore}
+                onChange={(e) => setTargetScore(e.target.value)}
+                className="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:outline-none focus:border-orange-500 text-lg"
+                placeholder={targetMode === 'score' ? 'เช่น 20' : 'เช่น 75'}
+                min="0"
+                max={targetMode === 'score' ? currentScore.total : 100}
+                step={targetMode === 'percentage' ? 0.1 : 1}
+                autoFocus
+              />
+              {targetMode === 'score' && (
+                <p className="text-xs text-gray-500 mt-1">
+                  คะแนนเต็ม: {currentScore.total} ข้อ
+                </p>
+              )}
+            </div>
+
+            {/* แสดงตัวอย่างผลลัพธ์ */}
+            {targetScore && !isNaN(parseFloat(targetScore)) && (
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 mb-4">
+                <div className="text-sm text-gray-700 font-medium mb-2">📋 ตัวอย่างผลลัพธ์</div>
+                <div className="space-y-1 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">คะแนนใหม่:</span>
+                    <span className="font-semibold">
+                      {targetMode === 'score' 
+                        ? `${parseFloat(targetScore)}/${currentScore.total}`
+                        : `${Math.round((parseFloat(targetScore)/100) * currentScore.total)}/${currentScore.total}`
+                      }
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">เปอร์เซ็นต์:</span>
+                    <span className="font-semibold">
+                      {targetMode === 'score'
+                        ? `${((parseFloat(targetScore)/currentScore.total)*100).toFixed(1)}%`
+                        : `${parseFloat(targetScore)}%`
+                      }
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">เปลี่ยนแปลง:</span>
+                    <span className={`font-semibold ${
+                      parseFloat(targetScore) > currentScore.correct ? 'text-green-600' : 'text-red-600'
+                    }`}>
+                      {parseFloat(targetScore) > currentScore.correct ? '+' : ''}
+                      {targetMode === 'score'
+                        ? Math.round(parseFloat(targetScore) - currentScore.correct)
+                        : Math.round((parseFloat(targetScore)/100) * currentScore.total - currentScore.correct)
+                      } ข้อ
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ปุ่ม */}
+            <div className="flex gap-3">
+              <button
+                onClick={() => {
+                  setShowScoreModal(false)
+                  setTargetScore('')
+                }}
+                className="flex-1 px-4 py-3 border rounded-lg hover:bg-gray-50 font-medium"
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={handleSetTargetScore}
+                disabled={!targetScore || isNaN(parseFloat(targetScore))}
+                className="flex-1 px-4 py-3 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-lg hover:from-orange-600 hover:to-red-600 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                ✅ ยืนยัน
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
