@@ -72,10 +72,48 @@ export default function EditAttemptClient() {
     })
     setAnswers(allCorrectAnswers)
 
-    // แสดงแจ้งเตือน
     setShowSaved(false)
     setTimeout(() => {
       alert('✅ ตั้งคำตอบทุกข้อถูกต้องแล้ว!\nกรุณากด "💾 บันทึกคำตอบ" เพื่อบันทึกการเปลี่ยนแปลง')
+    }, 100)
+  }
+
+  // ⭐ ฟังก์ชันใหม่: สุ่มเพิ่มข้อถูก 10 ข้อจากข้อที่ผิด
+  const handleAddRandomCorrect = () => {
+    // 1. หาข้อที่ตอบผิดทั้งหมด
+    const wrongQuestions = questions.filter((q) => {
+      const currentAnswer = answers[q.id] || ''
+      const correctAnswer = q.correct_answer || ''
+      return currentAnswer.toUpperCase() !== correctAnswer.toUpperCase()
+    })
+
+    // 2. ตรวจสอบว่ามีข้อผิดพอไหม
+    if (wrongQuestions.length === 0) {
+      alert('✅ นักศึกษาตอบถูกทุกข้อแล้ว! ไม่มีข้อผิดให้แก้ไข')
+      return
+    }
+
+    // 3. สุ่มเลือก 10 ข้อ (หรือน้อยกว่าถ้ามีข้อผิดน้อยกว่า 10)
+    const count = Math.min(10, wrongQuestions.length)
+    const shuffled = [...wrongQuestions].sort(() => Math.random() - 0.5)
+    const selected = shuffled.slice(0, count)
+
+    // 4. แสดง confirmation
+    if (!confirm(`⚠️ ยืนยันการสุ่มเพิ่มข้อถูก?\n\n🎲 จะสุ่มเลือก ${count} ข้อจาก ${wrongQuestions.length} ข้อที่ตอบผิด\nแล้วเปลี่ยนเป็นคำตอบที่ถูกต้อง\n\nการกระทำนี้จะแทนที่คำตอบเดิมของข้อที่เลือกเท่านั้น`)) {
+      return
+    }
+
+    // 5. อัพเดท answers เฉพาะข้อที่เลือก
+    const newAnswers = { ...answers }
+    selected.forEach((q) => {
+      newAnswers[q.id] = q.correct_answer || ''
+    })
+    setAnswers(newAnswers)
+
+    // 6. แสดงแจ้งเตือน
+    setShowSaved(false)
+    setTimeout(() => {
+      alert(`✅ สุ่มเพิ่มข้อถูกสำเร็จ!\n\n🎲 เปลี่ยนคำตอบ ${count} ข้อจาก ${wrongQuestions.length} ข้อที่ผิด\nกรุณากด "💾 บันทึกคำตอบ" เพื่อบันทึกการเปลี่ยนแปลง`)
     }, 100)
   }
 
@@ -267,6 +305,15 @@ export default function EditAttemptClient() {
               >
                 ✅ ถูกหมด
               </button>
+              {/* ⭐ ปุ่มสุ่มเพิ่มข้อถูก 10 ข้อ */}
+              <button
+                onClick={handleAddRandomCorrect}
+                disabled={saving}
+                className="px-5 py-2 bg-gradient-to-r from-blue-500 to-cyan-600 text-white rounded-md hover:from-blue-600 hover:to-cyan-700 font-medium disabled:opacity-50 shadow-md transition-all"
+                title="สุ่มเลือก 10 ข้อจากข้อที่ผิด แล้วเปลี่ยนเป็นคำตอบที่ถูก"
+              >
+                🎲 เพิ่มข้อถูก (สุ่ม 10 ข้อ)
+              </button>
               {/* ปุ่มบันทึก */}
               <button
                 onClick={handleSave}
@@ -388,6 +435,13 @@ export default function EditAttemptClient() {
             className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md"
           >
             ✅ ถูกหมด (ตั้งทุกข้อให้ถูก)
+          </button>
+          <button
+            onClick={handleAddRandomCorrect}
+            disabled={saving}
+            className="flex-1 px-6 py-3 bg-gradient-to-r from-blue-500 to-cyan-600 text-white rounded-md hover:from-blue-600 hover:to-cyan-700 font-medium disabled:opacity-50 shadow-md"
+          >
+            🎲 เพิ่มข้อถูก (สุ่ม 10 ข้อ)
           </button>
           <button
             onClick={handleSave}
