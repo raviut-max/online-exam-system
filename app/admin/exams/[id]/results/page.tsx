@@ -1,8 +1,8 @@
 import { Suspense } from 'react'
 import ResultsClient from './ResultsClient'
 
-// บังคับให้เป็น Dynamic Route เสมอ
-export const dynamic = 'force-dynamic'
+// ✅ ลบ export const dynamic = 'force-dynamic' ออกแล้ว
+// Next.js จะตรวจจับว่าเป็น Dynamic Route อัตโนมัติจากการใช้ params
 
 export default async function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
