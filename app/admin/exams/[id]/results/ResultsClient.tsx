@@ -7,6 +7,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
   const [results, setResults] = useState<any[]>([])
   const [exam, setExam] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   
   // States สำหรับตัวกรอง
   const [search, setSearch] = useState('')
@@ -14,22 +15,17 @@ export default function ResultsClient({ examId }: { examId: string }) {
   const [filterStatus, setFilterStatus] = useState('')
 
   useEffect(() => {
-    // ตรวจสอบสิทธิ์ Admin
     const storedAdmin = localStorage.getItem('admin')
     if (!storedAdmin) {
       router.push('/admin-login')
       return
     }
-    
-    // โหลดข้อมูลเมื่อ component mount
     loadResults()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router])
 
   const loadResults = async () => {
     setLoading(true)
     try {
-      // ⭐ เปลี่ยนจาก GET เป็น POST เพื่อดึง JSON (ไม่ใช่ Excel)
       const res = await fetch(`/api/admin/exams/${examId}/results`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -37,7 +33,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
       const data = await res.json()
       
       if (res.ok) {
-        setExam(data.exam_info)  // ⭐ Backend ส่งกลับเป็น exam_info
+        setExam(data.exam_info)
         setResults(data.results || [])
       } else {
         alert(data.error || 'ไม่สามารถโหลดข้อมูลได้')
@@ -50,8 +46,39 @@ export default function ResultsClient({ examId }: { examId: string }) {
     }
   }
 
+  // ⭐ ฟังก์ชัน Export รายงานคำตอบละเอียด
+  const handleExportDetailedReport = async () => {
+    if (!confirm('ต้องการ Export รายงานคำตอบละเอียดเป็น Excel ใช่หรือไม่?\n\nรายงานจะแสดง:\n- นักศึกษาทุกคน\n- คำตอบแต่ละข้อ\n- ถูก/ผิด พร้อมสถิติ')) {
+      return
+    }
+
+    setExporting(true)
+    try {
+      const res = await fetch(`/api/admin/exams/${examId}/detailed-report?export=excel`)
+      
+      if (res.ok) {
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `${exam?.course_code || 'exam'}_${exam?.title || 'report'}_detailed.xlsx`
+        a.click()
+        URL.revokeObjectURL(url)
+        alert('✅ Export รายงานสำเร็จ!')
+      } else {
+        const data = await res.json()
+        alert(data.error || 'Export ไม่สำเร็จ')
+      }
+    } catch (err) {
+      console.error('Export error:', err)
+      alert('เกิดข้อผิดพลาดในการ Export')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const handleDelete = async (attemptId: string, studentName: string) => {
-    if (!confirm(`ต้องการลบผลสอบของ ${studentName} ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`)) return
+    if (!confirm(`ต้องการลบผลสอบของ ${studentName} ใช่หรือไม่?`)) return
     
     try {
       const res = await fetch(`/api/admin/exams/${examId}/results`, {
@@ -61,19 +88,17 @@ export default function ResultsClient({ examId }: { examId: string }) {
       })
       
       if (res.ok) {
-        loadResults() // โหลดข้อมูลใหม่หลังจากลบ
+        loadResults()
         alert('ลบผลสอบสำเร็จ')
       } else {
         const data = await res.json()
         alert(data.error || 'ลบไม่สำเร็จ')
       }
     } catch (err) {
-      console.error('Delete error:', err)
       alert('เกิดข้อผิดพลาดในการลบข้อมูล')
     }
   }
 
-  // ฟังก์ชันกรองข้อมูล
   const filteredResults = results.filter((r) => {
     const matchSearch = !search || 
       r.student_code?.toLowerCase().includes(search.toLowerCase()) ||
@@ -88,7 +113,6 @@ export default function ResultsClient({ examId }: { examId: string }) {
     return matchSearch && matchSection && matchStatus
   })
 
-  // คำนวณสถิติ
   const totalStudents = results.length
   const passedCount = results.filter((r) => r.passed).length
   const failedCount = totalStudents - passedCount
@@ -96,7 +120,6 @@ export default function ResultsClient({ examId }: { examId: string }) {
     ? (results.reduce((sum, r) => sum + (r.percentage || 0), 0) / totalStudents).toFixed(1)
     : '0'
 
-  // จัดรูปแบบวันที่และเวลา
   const formatDateTime = (dateString: string | null) => {
     if (!dateString) return '-'
     const date = new Date(dateString)
@@ -122,7 +145,6 @@ export default function ResultsClient({ examId }: { examId: string }) {
 
   return (
     <div className="min-h-screen bg-gray-100">
-      {/* Header */}
       <header className="bg-indigo-700 text-white shadow-lg">
         <div className="max-w-7xl mx-auto px-4 py-4">
           <h1 className="text-2xl font-bold">📊 ผลการสอบ</h1>
@@ -159,6 +181,18 @@ export default function ResultsClient({ examId }: { examId: string }) {
             <div className="text-sm text-gray-500">📈 คะแนนเฉลี่ย</div>
             <div className="text-3xl font-bold text-purple-700">{avgScore}%</div>
           </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="bg-white rounded-lg shadow p-4 mb-4 flex flex-wrap gap-3">
+          <button
+            onClick={handleExportDetailedReport}
+            disabled={exporting || results.length === 0}
+            className="px-5 py-2 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md transition-all"
+            title="Export รายงานคำตอบละเอียด (แสดงทุกข้อ ถูก/ผิด)"
+          >
+            {exporting ? '⏳ กำลัง Export...' : '📋 รายงานคำตอบ (Excel)'}
+          </button>
         </div>
 
         {/* Filters */}
@@ -243,7 +277,6 @@ export default function ResultsClient({ examId }: { examId: string }) {
                         {formatDateTime(r.submitted_at)}
                       </td>
                       <td className="px-4 py-3 text-sm text-right space-x-2">
-                        {/* ⭐ ปุ่มแก้ไขคำตอบ (ลิงก์ไปหน้า Edit Attempt) */}
                         <button
                           onClick={() => router.push(`/admin/attempts/edit?id=${r.id}`)}
                           className="text-indigo-600 hover:text-indigo-800 text-xs font-medium px-2 py-1 rounded hover:bg-indigo-50 transition-colors"
@@ -251,7 +284,6 @@ export default function ResultsClient({ examId }: { examId: string }) {
                         >
                           ✏️ แก้ไข
                         </button>
-                        {/* ปุ่มลบ */}
                         <button
                           onClick={() => handleDelete(r.id, r.full_name)}
                           className="text-red-600 hover:text-red-800 text-xs font-medium px-2 py-1 rounded hover:bg-red-50 transition-colors"
