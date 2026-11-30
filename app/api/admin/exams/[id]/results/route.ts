@@ -76,6 +76,7 @@ export async function GET(
     let enrollmentsMap: Record<string, { section: string; year: string }> = {}
 
     if (studentIds.length > 0) {
+      // ดึงข้อมูลนักศึกษา
       const { data: students } = await supabase
         .from('students')
         .select('id, student_code, full_name, year')
@@ -86,6 +87,7 @@ export async function GET(
         })
       }
 
+      // ดึง section และ year จาก course_enrollments
       const { data: enrollments } = await supabase
         .from('course_enrollments')
         .select('student_id, section')
@@ -142,10 +144,21 @@ export async function GET(
 
     // Sheet 1: ข้อมูลรายบุคคล
     const worksheet = XLSX.utils.json_to_sheet(excelData)
+    // ตั้งค่าความกว้างคอลัมน์
     worksheet['!cols'] = [
-      { wch: 5 }, { wch: 15 }, { wch: 30 }, { wch: 10 },
-      { wch: 10 }, { wch: 20 }, { wch: 15 }, { wch: 15 },
-      { wch: 15 }, { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 10 },
+      { wch: 5 },   // ลำดับ
+      { wch: 15 },  // รหัสนักศึกษา
+      { wch: 30 },  // ชื่อ-นามสกุล
+      { wch: 10 },  // กลุ่ม
+      { wch: 10 },  // ชั้นปี
+      { wch: 20 },  // รอบสอบ
+      { wch: 15 },  // คะแนนที่ได้
+      { wch: 15 },  // คะแนนเต็ม
+      { wch: 15 },  // คะแนน (%)
+      { wch: 15 },  // เวลาที่ใช้
+      { wch: 20 },  // เริ่มสอบ
+      { wch: 20 },  // ส่งข้อสอบ
+      { wch: 10 },  // สถานะ
     ]
     XLSX.utils.book_append_sheet(workbook, worksheet, 'ผลสอบรายบุคคล')
 
@@ -206,6 +219,7 @@ export async function GET(
 
     // 8. สร้าง Buffer และส่งกลับ
     const excelBuffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
+    // ตั้งชื่อไฟล์
     const fileName = `${exam.course_code}_${exam.title.replace(/\s+/g, '_')}_results.xlsx`
 
     return new NextResponse(excelBuffer, {
@@ -279,8 +293,8 @@ export async function POST(
 
     if (attemptsError) {
       console.error('Error fetching attempts:', attemptsError)
-      return NextResponse.json({
-        error: 'ไม่สามารถดึงข้อมูลผลการสอบได้: ' + attemptsError.message
+      return NextResponse.json({ 
+        error: 'ไม่สามารถดึงข้อมูลผลการสอบได้: ' + attemptsError.message 
       }, { status: 500 })
     }
 
@@ -347,7 +361,7 @@ export async function POST(
 }
 
 // ============================================================
-// ⭐ DELETE: ลบผลสอบของ attempt หนึ่งๆ (เพิ่มใหม่)
+// DELETE: ลบผลสอบของ attempt หนึ่งๆ
 // ============================================================
 export async function DELETE(
   request: Request,
@@ -374,7 +388,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'ต้องระบุ attempt_id' }, { status: 400 })
     }
 
-    // 2. ⭐ ตรวจสอบว่า attempt นี้มีอยู่จริง และเป็นของ exam นี้
+    // 2. ตรวจสอบว่า attempt นี้มีอยู่จริง และเป็นของ exam นี้
+    //    ⚠️ exam_sessions จะเป็น Array ต้องเข้าถึงผ่าน [0]
     const { data: attempt, error: checkError } = await supabase
       .from('exam_attempts')
       .select(`
@@ -394,10 +409,20 @@ export async function DELETE(
       }, { status: 404 })
     }
 
+    // ⭐ เข้าถึง exam_id ผ่าน [0] เพราะ exam_sessions เป็น Array
+    const attemptExamId = attempt.exam_sessions?.[0]?.exam_id
+
+    if (!attemptExamId) {
+      console.error('❌ [Delete Result] ไม่พบ exam_id ใน attempt:', attempt)
+      return NextResponse.json({
+        error: 'ไม่สามารถตรวจสอบข้อมูลข้อสอบได้'
+      }, { status: 500 })
+    }
+
     // ⭐ ตรวจสอบ security: attempt ต้องเป็นของ exam ที่ระบุ
-    if (attempt.exam_sessions?.exam_id !== examId) {
+    if (attemptExamId !== examId) {
       console.error('❌ [Delete Result] attempt ไม่ตรงกับ exam:', {
-        attempt_exam: attempt.exam_sessions?.exam_id,
+        attempt_exam: attemptExamId,
         request_exam: examId,
       })
       return NextResponse.json({
@@ -405,7 +430,7 @@ export async function DELETE(
       }, { status: 403 })
     }
 
-    // 3. ⭐ ลบ attempt ออกจากฐานข้อมูล
+    // 3. ลบ attempt ออกจากฐานข้อมูล
     const { error: deleteError } = await supabase
       .from('exam_attempts')
       .delete()
@@ -420,7 +445,7 @@ export async function DELETE(
 
     console.log('✅ [Delete Result] ลบสำเร็จ:', attempt_id)
 
-    // 4. ⭐ Return JSON ที่ถูกต้อง
+    // 4. Return JSON ที่ถูกต้อง
     return NextResponse.json({
       success: true,
       message: 'ลบผลสอบสำเร็จ',
