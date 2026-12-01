@@ -2,12 +2,17 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
+// ⭐⭐⭐ ตัวแปรควบคุมการแสดงผลปุ่มจัดการ ⭐⭐⭐
+// เปลี่ยนเป็น true เมื่อต้องการแสดงปุ่มแก้ไข/ลบ
+const SHOW_MANAGE_BUTTONS = false
+
 export default function ResultsClient({ examId }: { examId: string }) {
   const router = useRouter()
   const [results, setResults] = useState<any[]>([])
   const [exam, setExam] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [exportingDetailed, setExportingDetailed] = useState(false)
 
   // States สำหรับตัวกรอง
   const [search, setSearch] = useState('')
@@ -21,6 +26,7 @@ export default function ResultsClient({ examId }: { examId: string }) {
       return
     }
     loadResults()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router])
 
   const loadResults = async () => {
@@ -46,13 +52,41 @@ export default function ResultsClient({ examId }: { examId: string }) {
     }
   }
 
-  // ⭐ ฟังก์ชัน Export รายงานคำตอบละเอียด
+  // ⭐ Export สรุปผลสอบ (Excel)
+  const handleExportExcel = () => {
+    if (results.length === 0) {
+      alert('ยังไม่มีข้อมูลผู้เข้าสอบ')
+      return
+    }
+    setExporting(true)
+    try {
+      const url = `/api/admin/exams/${examId}/results?export=excel`
+      const a = document.createElement('a')
+      a.href = url
+      a.download = ''
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+    } catch (err) {
+      console.error('Export error:', err)
+      alert('เกิดข้อผิดพลาดในการ Export')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  // ⭐ Export รายงานคำตอบละเอียด (Excel)
   const handleExportDetailedReport = async () => {
-    if (!confirm('ต้องการ Export รายงานคำตอบละเอียดเป็น Excel ใช่หรือไม่?\n\nรายงานจะแสดง:\n- นักศึกษาทุกคน\n- คำตอบแต่ละข้อ\n- ถูก/ผิด พร้อมสถิติ')) {
+    if (results.length === 0) {
+      alert('ยังไม่มีข้อมูลผู้เข้าสอบ')
       return
     }
 
-    setExporting(true)
+    if (!confirm('ต้องการ Export รายงานคำตอบละเอียดเป็น Excel ใช่หรือไม่?\n\nรายงานจะแสดง:\n- นักศึกษาทุกคน\n- คำตอบแต่ละข้อ (Q1-Q50)\n- ถูก/ผิด (✓/✗)\n- สรุปสถิติรายข้อ')) {
+      return
+    }
+
+    setExportingDetailed(true)
     try {
       const res = await fetch(`/api/admin/exams/${examId}/detailed-report?export=excel`)
 
@@ -70,10 +104,34 @@ export default function ResultsClient({ examId }: { examId: string }) {
         alert(data.error || 'Export ไม่สำเร็จ')
       }
     } catch (err) {
-      console.error('Export error:', err)
-      alert('เกิดข้อผิดพลาดในการ Export')
+      console.error('Export detailed error:', err)
+      alert('เกิดข้อผิดพลาดในการ Export รายงานละเอียด')
     } finally {
-      setExporting(false)
+      setExportingDetailed(false)
+    }
+  }
+
+  // ⭐ ลบผลสอบ (เก็บไว้ก่อน เผื่อเปิดใช้)
+  const handleDelete = async (attemptId: string, studentName: string) => {
+    if (!confirm(`ต้องการลบผลสอบของ ${studentName} ใช่หรือไม่?`)) return
+
+    try {
+      const res = await fetch(`/api/admin/exams/${examId}/results`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attempt_id: attemptId }),
+      })
+
+      if (res.ok) {
+        loadResults()
+        alert('ลบผลสอบสำเร็จ')
+      } else {
+        const data = await res.json()
+        alert(data.error || 'ลบไม่สำเร็จ')
+      }
+    } catch (err) {
+      console.error('Delete error:', err)
+      alert('เกิดข้อผิดพลาดในการลบข้อมูล')
     }
   }
 
@@ -163,15 +221,35 @@ export default function ResultsClient({ examId }: { examId: string }) {
         </div>
 
         {/* Action Buttons */}
-        <div className="bg-white rounded-lg shadow p-4 mb-4 flex flex-wrap gap-3">
-          <button
-            onClick={handleExportDetailedReport}
-            disabled={exporting || results.length === 0}
-            className="px-5 py-2 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md transition-all"
-            title="Export รายงานคำตอบละเอียด (แสดงทุกข้อ ถูก/ผิด)"
-          >
-            {exporting ? '⏳ กำลัง Export...' : '📋 รายงานคำตอบ (Excel)'}
-          </button>
+        <div className="bg-white rounded-lg shadow p-4 mb-4">
+          <h3 className="text-sm font-semibold text-gray-700 mb-3">📤 นำออกข้อมูล</h3>
+          <div className="flex flex-wrap gap-3">
+            {/* ปุ่มที่ 1: Export สรุปผลสอบ */}
+            <button
+              onClick={handleExportExcel}
+              disabled={exporting || results.length === 0}
+              className="px-5 py-2.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-medium disabled:opacity-50 shadow-sm transition-all flex items-center gap-2"
+              title="Export สรุปคะแนนรายบุคคล"
+            >
+              {exporting ? '⏳ กำลัง Export...' : '📊 สรุปผลสอบ (Excel)'}
+            </button>
+
+            {/* ปุ่มที่ 2: Export รายงานคำตอบละเอียด */}
+            <button
+              onClick={handleExportDetailedReport}
+              disabled={exportingDetailed || results.length === 0}
+              className="px-5 py-2.5 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-md hover:from-green-600 hover:to-emerald-700 font-medium disabled:opacity-50 shadow-md transition-all flex items-center gap-2"
+              title="Export รายงานคำตอบละเอียด (ทุกข้อ ถูก/ผิด)"
+            >
+              {exportingDetailed ? '⏳ กำลัง Export...' : '📋 รายงานคำตอบ (Excel)'}
+            </button>
+          </div>
+
+          {results.length === 0 && (
+            <p className="text-xs text-gray-500 mt-2">
+              ⚠️ ยังไม่มีข้อมูลผู้เข้าสอบ - กรุณาให้นักศึกษาทำข้อสอบก่อน
+            </p>
+          )}
         </div>
 
         {/* Filters */}
@@ -225,9 +303,10 @@ export default function ResultsClient({ examId }: { examId: string }) {
                     <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">%</th>
                     <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">สถานะ</th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">เวลาส่ง</th>
-                    {/* ซ่อนชั่วคราว - ปุ่มจัดการ
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">จัดการ</th>
-                    */}
+                    {/* ⭐ ซ่อนคอลัมน์ "จัดการ" ด้วยตัวแปรควบคุม */}
+                    {SHOW_MANAGE_BUTTONS && (
+                      <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">จัดการ</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
@@ -257,24 +336,25 @@ export default function ResultsClient({ examId }: { examId: string }) {
                       <td className="px-4 py-3 text-sm text-gray-600">
                         {formatDateTime(r.submitted_at)}
                       </td>
-                      {/* ซ่อนชั่วคราว - ปุ่มจัดการ
-                      <td className="px-4 py-3 text-sm text-right space-x-2">
-                        <button
-                          onClick={() => router.push(`/admin/attempts/edit?id=${r.id}`)}
-                          className="text-indigo-600 hover:text-indigo-800 text-xs font-medium px-2 py-1 rounded hover:bg-indigo-50 transition-colors"
-                          title="แก้ไขคำตอบและคำนวณคะแนนใหม่"
-                        >
-                          ✏️ แก้ไข
-                        </button>
-                        <button
-                          onClick={() => handleDelete(r.id, r.full_name)}
-                          className="text-red-600 hover:text-red-800 text-xs font-medium px-2 py-1 rounded hover:bg-red-50 transition-colors"
-                          title="ลบผลสอบนี้"
-                        >
-                          🗑️ ลบ
-                        </button>
-                      </td>
-                      */}
+                      {/* ⭐ ซ่อนปุ่มแก้ไข/ลบ ด้วยตัวแปรควบคุม */}
+                      {SHOW_MANAGE_BUTTONS && (
+                        <td className="px-4 py-3 text-sm text-right space-x-2">
+                          <button
+                            onClick={() => router.push(`/admin/attempts/edit?id=${r.id}`)}
+                            className="text-indigo-600 hover:text-indigo-800 text-xs font-medium px-2 py-1 rounded hover:bg-indigo-50 transition-colors"
+                            title="แก้ไขคำตอบและคำนวณคะแนนใหม่"
+                          >
+                            ✏️ แก้ไข
+                          </button>
+                          <button
+                            onClick={() => handleDelete(r.id, r.full_name)}
+                            className="text-red-600 hover:text-red-800 text-xs font-medium px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                            title="ลบผลสอบนี้"
+                          >
+                            🗑️ ลบ
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
